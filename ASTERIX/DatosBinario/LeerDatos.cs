@@ -8,16 +8,13 @@ namespace Archvios
 {
     public class LeerDatos
     {
-        private readonly Dictionary<string, double> bpsCandidatos = new Dictionary<string, double>();
-        private readonly Dictionary<string, int> repeticionesBPS = new Dictionary<string, int>();
-        private readonly Dictionary<string, double> ultimosQNH = new Dictionary<string, double>();
+        private readonly CorrectorQnh correctorQnh = new CorrectorQnh();
+        public double qnhReferencia { get; set; } = double.NaN;
         public List<Mensaje> DatosProcesados(string nombreArchivo, IProgress<int> progreso = null)
         {
             ultimosBPS.Clear();
             ultimosTiemposBPS.Clear();
-            bpsCandidatos.Clear();
-            repeticionesBPS.Clear();
-            ultimosQNH.Clear();
+            correctorQnh.Reiniciar();
             List<Mensaje> listaTiras = new List<Mensaje>();
             Queue<byte> cola = new Queue<byte>();
 
@@ -60,55 +57,55 @@ namespace Archvios
 
         private void ProcesarMensajes(Queue<byte> cola, List<Mensaje> listaTiras)
         {
-        while (true)
-        {
-            // ¿Hay al menos CAT + LEN?
-            if (cola.Count < 3)
-                return;
-
-            byte[] cabecera = cola.Take(3).ToArray();
-            int longitud = (cabecera[1] << 8) | cabecera[2];
-            int bytesMensaje = longitud - 3;
-
-            // ¿Hay suficientes bytes para el mensaje completo?
-            if (cola.Count < longitud)
-                return; // mensaje partido → esperar más datos
-
-            // Extraer CAT + LEN
-            byte categoria = cola.Dequeue();
-            cola.Dequeue(); // MSB
-            cola.Dequeue(); // LSB
-
-            // Extraer el mensaje completo
-            byte[] mensajeBytes = new byte[bytesMensaje];
-            for (int i = 0; i < bytesMensaje; i++)
-                mensajeBytes[i] = cola.Dequeue();
-
-            Queue<byte> colaMensaje = new Queue<byte>(mensajeBytes);
-
-            // Decodificar
-            if (categoria == 48)
+            while (true)
             {
-                var tira48 = DecodificarCAT048(colaMensaje);
-                    if (tira48.PositionCorrectedLatLonAlt[0] > 40.99 &&
+                // ¿Hay al menos CAT + LEN?
+                if (cola.Count < 3)
+                    return;
+
+                byte[] cabecera = cola.Take(3).ToArray();
+                int longitud = (cabecera[1] << 8) | cabecera[2];
+                int bytesMensaje = longitud - 3;
+
+                // ¿Hay suficientes bytes para el mensaje completo?
+                if (cola.Count < longitud)
+                    return; // mensaje partido → esperar más datos
+
+                // Extraer CAT + LEN
+                byte categoria = cola.Dequeue();
+                cola.Dequeue(); // MSB
+                cola.Dequeue(); // LSB
+
+                // Extraer el mensaje completo
+                byte[] mensajeBytes = new byte[bytesMensaje];
+                for (int i = 0; i < bytesMensaje; i++)
+                    mensajeBytes[i] = cola.Dequeue();
+
+                Queue<byte> colaMensaje = new Queue<byte>(mensajeBytes);
+
+                // Decodificar
+                if (categoria == 48)
+                {
+                    var tira48 = DecodificarCAT048(colaMensaje);
+                    if (tira48.PositionCorrectedLatLonAlt[0] > 40.9 &&
                         tira48.PositionCorrectedLatLonAlt[0] < 41.7 &&
                         tira48.PositionCorrectedLatLonAlt[1] > 1.5 &&
                         tira48.PositionCorrectedLatLonAlt[1] < 2.6)
                     {
-                        if (tira48.mode3.reply =="7777")
-                        { listaTiras.Add(new Mensaje { categoria = categoria, tira = tira48, TransFijo=true }); }
+                        if (tira48.mode3.reply == "7777")
+                        { listaTiras.Add(new Mensaje { categoria = categoria, tira = tira48, TransFijo = true }); }
                         else
                         { listaTiras.Add(new Mensaje { categoria = categoria, tira = tira48, TransFijo = false }); }
                     }
                 }
-            else if (categoria == 21)
-            {
-                var tira21 = DecodificarCAT021(colaMensaje);
-                DetectarCambioBPS(tira21);
+                else if (categoria == 21)
+                {
+                    var tira21 = DecodificarCAT021(colaMensaje);
+                    DetectarCambioBPS(tira21);
 
-    if (!double.IsNaN(tira21.FlightLevel) &&
-    tira21.FlightLevel < 60 &&
-    !string.IsNullOrEmpty(tira21.TargetAddress))
+                    if (!double.IsNaN(tira21.FlightLevel) &&
+                    tira21.FlightLevel < 60 &&
+                    !string.IsNullOrEmpty(tira21.TargetAddress))
                     {
                         /*Debug.WriteLine(
                             "PRUEBA QNH | " +
@@ -133,6 +130,22 @@ namespace Archvios
                         }
                     }
                 }
+            }
+        }
+
+        private static void SaltarBytes(
+    Queue<byte> cola,
+    int cantidad)
+        {
+            if (cantidad < 0 || cola.Count < cantidad)
+            {
+                throw new System.IO.InvalidDataException(
+                    "Campo ASTERIX incompleto al saltar bytes.");
+            }
+
+            for (int i = 0; i < cantidad; i++)
+            {
+                cola.Dequeue();
             }
         }
 
@@ -169,9 +182,7 @@ namespace Archvios
             // reiniciar los datos auxiliares del decodificador
             ultimosBPS.Clear();
             ultimosTiemposBPS.Clear();
-            bpsCandidatos.Clear();
-            repeticionesBPS.Clear();
-            ultimosQNH.Clear();
+            correctorQnh.Reiniciar();
 
             List<Mensaje> resultado = new List<Mensaje>();
             Queue<byte> cola = new Queue<byte>();
@@ -220,6 +231,14 @@ namespace Archvios
                     if (leidos != 3)
                         throw new InvalidDataException(
                             "Cabecera ASTERIX incompleta: " + ruta);
+
+                    // Comprobar que la categoría sea válida
+                    if (cabecera[0] != 21 && cabecera[0] != 48)
+                    {
+                        throw new InvalidDataException(
+                            "El archivo seleccionado no contiene mensajes ASTERIX CAT21 o CAT48."
+                        );
+                    }
 
                     int longitud = (cabecera[1] << 8) | cabecera[2];
 
@@ -471,7 +490,7 @@ namespace Archvios
                     break;   // ya no hay nada más que decodificar
                 }
             }
-            if (!double.IsNaN(td.PosSlantPolarCoord[0]) &&!double.IsNaN(td.PosSlantPolarCoord[1]))
+            if (!double.IsNaN(td.PosSlantPolarCoord[0]) && !double.IsNaN(td.PosSlantPolarCoord[1]))
             {
                 td.ConvertToWGS84(41.3007023333, 2.1020581944, 27.257);
             }
@@ -681,22 +700,55 @@ namespace Archvios
                     }
                 },
 
-                { 34, (q, td) =>            //DUDA --------------------------------------_______________-----__-____________----__--
+                {
+                    34, (q, td) =>
                     {
-                        byte b = q.Dequeue();
-                        List<int> listaBits = td.ByteToBits(b);
-                        if (listaBits[7]==1)
+                        if (q.Count < 1)
                         {
-                            q.Dequeue();
+                            throw new System.IO.InvalidDataException(
+                                "I021/110 incompleto.");
                         }
-                        if (listaBits[1]==1)
+
+                        byte presencia = q.Dequeue();
+
+                        // Esta implementación admite los subcampos definidos
+                        // en la edición 2.1: TIS y TID.
+                        if ((presencia & 0x01) != 0)
                         {
-                            q.Dequeue();
+                            throw new System.IO.InvalidDataException(
+                                "Extensión de presencia I021/110 no soportada.");
                         }
-                        if (listaBits[0]==1)
+
+                        // TIS: subcampo extensible.
+                        if ((presencia & 0x80) != 0)
                         {
-                            q.Dequeue();q.Dequeue();q.Dequeue();q.Dequeue();q.Dequeue();q.Dequeue();q.Dequeue();q.Dequeue();
-                            q.Dequeue();q.Dequeue();q.Dequeue();q.Dequeue();q.Dequeue();q.Dequeue();q.Dequeue();q.Dequeue();
+                            byte octeto;
+
+                            do
+                            {
+                                if (q.Count < 1)
+                                {
+                                    throw new System.IO.InvalidDataException(
+                                        "Subcampo TIS incompleto.");
+                                }
+
+                                octeto = q.Dequeue();
+                            }
+                            while ((octeto & 0x01) != 0);
+                        }
+
+                        // TID: REP seguido de 15 bytes por punto.
+                        if ((presencia & 0x40) != 0)
+                        {
+                            if (q.Count < 1)
+                            {
+                                throw new System.IO.InvalidDataException(
+                                    "Subcampo TID incompleto: falta REP.");
+                            }
+
+                            int repeticiones = q.Dequeue();
+
+                            SaltarBytes(q, repeticiones * 15);
                         }
                     }
                 },
@@ -732,8 +784,15 @@ namespace Archvios
 
                 { 39, (q, td) =>
                     {
-                        q.Dequeue();q.Dequeue();q.Dequeue();q.Dequeue();q.Dequeue();q.Dequeue();q.Dequeue();q.Dequeue();
-                        q.Dequeue();
+                        if (q.Count < 1)
+                        {
+                            throw new System.IO.InvalidDataException(
+                                "I021/250 incompleto: falta REP.");
+                        }
+
+                        int repeticiones = q.Dequeue();
+
+                        SaltarBytes(q, repeticiones * 8);
                     }
                 },
 
@@ -846,7 +905,7 @@ namespace Archvios
                 if (!fx)
                     break;
 
-                frnBase += 7;  
+                frnBase += 7;
             }
 
             return FRNpresentes;
@@ -904,154 +963,52 @@ namespace Archvios
                 ultimosTiemposBPS[direccion] = tiempo;
         }
 
-
-
         private void AplicarCorreccionQNH(TiraDatosDecod021 td)
         {
             if (td == null)
-                return;
-
-            string direccion = td.TargetAddress;
-            double bps = td.BPS;
-
-            bool bpsValido =
-                !double.IsNaN(bps) &&
-                !double.IsInfinity(bps) &&
-                bps >= 900.0 &&
-                bps <= 1100.0;
-
-            // Mismo criterio STD que IdentificarAjusteBarometrico()
-            bool esEstandar =
-                                bpsValido &&
-                                bps >= 1013.0 &&
-                                bps <= 1013.5;
-
-            double qnh = double.NaN;
-
-            if (!string.IsNullOrWhiteSpace(direccion))
             {
-                if (bpsValido && !esEstandar)
-                {
-                    // Confirmamos cualquier nuevo BPS no estándar,
-                    // sin exigir una diferencia mínima de 3 hPa.
-                    ConfirmarCandidatoBPS(direccion, bps);
-                }
-                else
-                {
-                    // STD o BPS ausente: no actualizamos el QNH.
-                    // Descartamos una confirmación incompleta.
-                    bpsCandidatos.Remove(direccion);
-                    repeticionesBPS.Remove(direccion);
-                }
-
-                // Recuperar la última referencia confirmada.
-                if (ultimosQNH.TryGetValue(direccion, out double qnhGuardado))
-                {
-                    qnh = qnhGuardado;
-                }
+                return;
             }
 
-            // Calcular la altitud usando el QNH disponible.
+            double qnh = correctorQnh.Obtener(
+                td.TargetAddress,
+                td.BPS,
+                td.TimeReceptionPosition,
+                qnhReferencia);
+
             td.CalcularAltitudBarometrica(qnh);
         }
+
         private void AplicarCorreccionQNH(TiraDatosDecod048 td)
         {
+            if (td == null)
+            {
+                return;
+            }
+
             td.altitudQNHFt = double.NaN;
             td.qnhUtilizado = double.NaN;
 
-            if (double.IsNaN(td.altitudPresionFt))
+            // Actualizar el historial aunque no haya FL
+            // o el avión esté por encima del umbral.
+            double qnh = correctorQnh.Obtener(
+                td.AircrftAddrs,
+                td.BPS,
+                td.TimeOfDay,
+                qnhReferencia);
+
+            if (!double.IsFinite(td.altitudPresionFt) ||
+                td.altitudPresionFt >= 6000.0 ||
+                !double.IsFinite(qnh))
+            {
                 return;
-
-            // A partir de 6000 ft utilizamos la altitud de presión
-            if (td.altitudPresionFt >= 6000)
-            {
-                td.altitudQNHFt = td.altitudPresionFt;
-                return;
             }
 
-            // Identificar el avión
-            string direccion = td.AircrftAddrs;
+            td.qnhUtilizado = qnh;
 
-            if (string.IsNullOrWhiteSpace(direccion))
-                return;
-
-            double bps = td.BPS;
-
-            // Comprobar si tenemos una presión válida y no estándar
-            if (!double.IsNaN(bps) &&
-                bps >= 900 &&
-                bps <= 1100 &&
-                (bps < 1013.0 || bps > 1013.5))
-            {
-                ConfirmarCandidatoBPS(direccion, bps);
-            }
-            else
-            {
-                bpsCandidatos.Remove(direccion);
-                repeticionesBPS.Remove(direccion);
-            }
-
-            // Recuperar el último QNH confirmado de este avión
-            if (ultimosQNH.TryGetValue(direccion, out double qnh))
-            {
-                td.qnhUtilizado = qnh;
-
-                td.altitudQNHFt =
-                    td.altitudPresionFt + (qnh - 1013.25) * 30.0;
-            }
-            else
-            {
-                td.altitudQNHFt = td.altitudPresionFt;
-            }
-            double altitudEsperada = td.altitudPresionFt;
-
-            if (td.altitudPresionFt < 6000 &&
-                !double.IsNaN(td.qnhUtilizado))
-            {
-                altitudEsperada +=
-                    (td.qnhUtilizado - 1013.25) * 30.0;
-            }
-
-            bool correcto =
-                !double.IsNaN(td.altitudQNHFt) &&
-                Math.Abs(td.altitudQNHFt - altitudEsperada) < 0.01;
-        }
-        private void ConfirmarCandidatoBPS(string direccion, double bps)
-        {
-            const double toleranciaLecturas = 0.5;
-            const int lecturasNecesarias = 3;
-
-            if (bpsCandidatos.TryGetValue(direccion, out double candidato) &&
-                Math.Abs(bps - candidato) <= toleranciaLecturas)
-            {
-                repeticionesBPS[direccion]++;
-            }
-            else
-            {
-                bpsCandidatos[direccion] = bps;
-                repeticionesBPS[direccion] = 1;
-            }
-
-            // Esperar tres lecturas consecutivas similares.
-            if (repeticionesBPS[direccion] < lecturasNecesarias)
-                return;
-
-            double qnhNuevo = bpsCandidatos[direccion];
-
-            bool existeAnterior =
-                ultimosQNH.TryGetValue(direccion, out double qnhAnterior);
-
-            // Actualizar si no existe QNH o si ha cambiado
-            // al menos una décima de hPa.
-            if (!existeAnterior ||
-                Math.Abs(qnhNuevo - qnhAnterior) >= 0.1 - 0.000001)
-            {
-                ultimosQNH[direccion] = qnhNuevo;
-            }
-
-            // Preparados para detectar un cambio posterior.
-            bpsCandidatos.Remove(direccion);
-            repeticionesBPS.Remove(direccion);
+            td.altitudQNHFt =
+                td.altitudPresionFt +
+                (qnh - 1013.25) * 30.0;
         }
     }
 }
