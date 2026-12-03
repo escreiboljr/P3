@@ -62,10 +62,18 @@ namespace P3
             "Modelo precedente",
             "Modelo seguidor",
 
+
             "Runway DEP",
             "Estado separacion",
             "Estado estela",
-            "Estado LoA"
+            "Estado LoA",
+
+            "Inc Estela TWR total",
+            "Hora salida TMA precedente",
+            "Motivo salida TMA precedente",
+            "Hora salida TMA seguidor",
+            "Motivo salida TMA seguidor"
+
         };
 
         public static void Exportar(
