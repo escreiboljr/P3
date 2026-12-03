@@ -84,8 +84,8 @@ namespace P3
     {
         // Límites de calidad elegidos para esta implementación.
         // No son umbrales oficiales del procedimiento NADP.
-        private const double huecoMaximoSegundos = 16.1;
-        private const double esperaMaximaIAS = 12.0;
+        private const double huecoMaximoSegundos = 12.5;
+        private const double esperaMaximaIAS = 12.5;
 
         // Altitud QNH menos elevación del aeródromo = altura AAL.
         // AAL: sobre el nivel del aeródromo.
