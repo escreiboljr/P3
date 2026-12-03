@@ -125,7 +125,7 @@ namespace Archivos
 
                         Valor(m.DataSourceID[0]) + ";" +
                         Valor(m.DataSourceID[1]) + ";" +
-                        FormatearHora(m.TimeOfDay) + ";" +
+                        FormatearHoraContinua(m.TimeOfDay) + ";" +
 
                         TextoTYP(m.TargetRep.TYP) + ";" +
                         TextoSIM(m.TargetRep.SIM) + ";" +
@@ -544,7 +544,7 @@ namespace Archivos
                             "48;" +
                             Valor(m.DataSourceID[0]) + ";" +
                             Valor(m.DataSourceID[1]) + ";" +
-                            FormatearHora(m.TimeOfDay) + ";" +
+                            FormatearHoraContinua(m.TimeOfDay) + ";" +
                             Valor(m.AircrftAddrs) + ";" +
                             Valor(m.AircrftIddent) + ";" +
                             Valor(m.mode3.reply) + ";" +
@@ -1282,5 +1282,18 @@ namespace Archivos
             return TimeSpan.FromSeconds(Math.Floor(segundos))
                 .ToString(@"hh\:mm\:ss");
         }
+        private static string FormatearHoraContinua(double segundos)
+        {
+            if (!double.IsFinite(segundos) || segundos < 0)
+                return "N/A";
+
+            TimeSpan tiempo = TimeSpan.FromSeconds(segundos);
+
+            return $"{(long)tiempo.TotalHours:00}:" +
+                   $"{tiempo.Minutes:00}:" +
+                   $"{tiempo.Seconds:00}." +
+                   $"{tiempo.Milliseconds:000}";
+        }
+
     }
 }
