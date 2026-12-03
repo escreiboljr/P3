@@ -83,6 +83,9 @@ namespace GUI_ASTERIX
                 int noEvaluables = resultados.Count(r =>
                     r.nadp == "NO EVALUABLE");
 
+                int noConcluyentes = resultados.Count(r =>
+                    r.nadp == "NO CONCLUYENTE");
+
                 int conV2 = resultados.Count(r =>
                     double.IsFinite(r.v2Adoptada));
 
@@ -96,6 +99,8 @@ namespace GUI_ASTERIX
                     "\nNADP 1 estimado: " + nadp1 +
                     "\nNADP 2 estimado: " + nadp2 +
                     "\nNo evaluables: " + noEvaluables,
+                    "\nNo concluyentes: " + noConcluyentes +
+                    "\nNo evaluables por datos insuficientes: " + noEvaluables +
                     "Resultados NADP",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Information);
