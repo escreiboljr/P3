@@ -57,7 +57,7 @@ namespace Archvios
 
             progreso?.Report(100);
 
-            return listaTiras;
+            return NormalizarYOrdenarTiempos(listaTiras);
         }
 
         private void ProcesarMensajes(Queue<byte> cola, List<Mensaje> listaTiras)
@@ -231,9 +231,91 @@ namespace Archvios
 
             progreso?.Report(100);
 
-            return resultado;
+            return NormalizarYOrdenarTiempos(resultado);
         }
 
+        private static double ObtenerTiempo(Mensaje mensaje)
+        {
+            if (mensaje.tira is TiraDatosDecod048 radar)
+                return radar.TimeOfDay;
+
+            if (mensaje.tira is TiraDatosDecod021 adsb)
+                return adsb.TimeReceptionPosition;
+
+            return double.NaN;
+        }
+
+        private static List<Mensaje> NormalizarYOrdenarTiempos(
+            List<Mensaje> mensajes)
+        {
+            const double segundosDia = 86400.0;
+            const double medioDia = 43200.0;
+
+            double mayorTiempo = double.NaN;
+
+            // Recorrer en el orden original de la captura.
+            // Los archivos deben haberse unido en orden cronológico.
+            foreach (Mensaje mensaje in mensajes)
+            {
+                double tiempoOriginal = ObtenerTiempo(mensaje);
+
+                if (!double.IsFinite(tiempoOriginal) ||
+                    tiempoOriginal < 0 ||
+                    tiempoOriginal >= segundosDia)
+                {
+                    continue;
+                }
+
+                double tiempoContinuo = tiempoOriginal;
+
+                if (double.IsFinite(mayorTiempo))
+                {
+                    double inicioDia =
+                        Math.Floor(mayorTiempo / segundosDia) * segundosDia;
+
+                    tiempoContinuo = inicioDia + tiempoOriginal;
+
+                    if (tiempoContinuo < mayorTiempo - medioDia)
+                    {
+                        // Paso de 23:xx a 00:xx: siguiente día.
+                        tiempoContinuo += segundosDia;
+                    }
+                    else if (tiempoContinuo > mayorTiempo + medioDia)
+                    {
+                        // Mensaje retrasado del día anterior.
+                        tiempoContinuo -= segundosDia;
+                    }
+                }
+
+                if (mensaje.tira is TiraDatosDecod048 radar)
+                {
+                    radar.TimeOfDay = tiempoContinuo;
+                }
+                else if (mensaje.tira is TiraDatosDecod021 adsb)
+                {
+                    adsb.TimeReceptionPosition = tiempoContinuo;
+                }
+
+                if (!double.IsFinite(mayorTiempo) ||
+                    tiempoContinuo > mayorTiempo)
+                {
+                    mayorTiempo = tiempoContinuo;
+                }
+            }
+
+            // Ordenar también los pequeños retrocesos de un segundo.
+            // OrderBy conserva el orden original entre tiempos iguales.
+            return mensajes
+                .OrderBy(m =>
+                {
+                    double tiempo = ObtenerTiempo(m);
+
+                    return double.IsFinite(tiempo) && tiempo >= 0
+                        ? tiempo
+                        : double.PositiveInfinity;
+                })
+                .ToList();
+        }
 
         // extraer los mensajes asterix completos sin decodificarlos
         private List<byte[]> LeerMensajesOriginales(string ruta)

@@ -224,7 +224,7 @@ namespace GUI_ASTERIX
             ConfigurarScrollBarDataGrid();
             EstiloDataGrid.PersonalizarDataGrid(dataGridAviones);
 
-            this.Shown += MenuSimulacion_Shown;
+            //this.Shown += MenuSimulacion_Shown;
         }
 
         private void AjustarDataGrid()
@@ -728,7 +728,7 @@ namespace GUI_ASTERIX
                             if (double.IsFinite(altitud))
                             {
                                 avionEncontrado.altitud = altitud;
-                           
+
                                 avionEncontrado.bps = bps;
                                 avionEncontrado.altitudPresionFt = altitudPresionFt;
                                 avionEncontrado.altitudQNHFt = altitudQNHFt;
@@ -1144,7 +1144,7 @@ namespace GUI_ASTERIX
         }
 
 
-        private async void MenuSimulacion_Shown(object sender, EventArgs e)
+        /*private async void MenuSimulacion_Shown(object sender, EventArgs e)
         {
             // Ruta del archivo ASTERIX que queremos cargar automáticamente
             string rutaArchivo = @"C:\Users\user\Desktop\asterix_radar.ast";
@@ -1165,7 +1165,7 @@ namespace GUI_ASTERIX
             await CargarArchivosAsterix(
                 new string[] { rutaArchivo }
             );
-        }
+        }*/
 
 
         private void ActualizarDataGrid()
@@ -5611,5 +5611,12 @@ namespace GUI_ASTERIX
             }
         }
 
+        private void analisisNADPToolStripMenuItem_Click(object sender, EventArgs e)
+        {
+            ControladorNADP.AnalizarYExportar(
+                this,
+                avionesP3,
+                ListaMensajes.Count > 0);
+        }
     }
 }

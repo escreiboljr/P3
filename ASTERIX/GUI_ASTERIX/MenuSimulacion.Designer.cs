@@ -48,6 +48,8 @@
             guiaToolStripMenuItem = new ToolStripMenuItem();
             p3ToolStripMenuItem = new ToolStripMenuItem();
             cargarPlanDeVueloToolStripMenuItem = new ToolStripMenuItem();
+            exportarResultadosToolStripMenuItem = new ToolStripMenuItem();
+            resultadosGeneralesToolStripMenuItem = new ToolStripMenuItem();
             timerSimulacion = new System.Windows.Forms.Timer(components);
             trackBarVelSimulacion = new TrackBar();
             dataGridAviones = new DataGridView();
@@ -83,7 +85,7 @@
             labelHeatmap0 = new Label();
             pictureBoxEscalaHeatmap = new PictureBox();
             labelDensTraf = new Label();
-            exportarResultadosToolStripMenuItem = new ToolStripMenuItem();
+            analisisNADPToolStripMenuItem = new ToolStripMenuItem();
             menuStrip1.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)trackBarVelSimulacion).BeginInit();
             ((System.ComponentModel.ISupportInitialize)dataGridAviones).BeginInit();
@@ -244,6 +246,20 @@
             cargarPlanDeVueloToolStripMenuItem.Size = new Size(224, 26);
             cargarPlanDeVueloToolStripMenuItem.Text = "Cargar plan de vuelo";
             cargarPlanDeVueloToolStripMenuItem.Click += cargarPlanDeVueloToolStripMenuItem_Click;
+            // 
+            // exportarResultadosToolStripMenuItem
+            // 
+            exportarResultadosToolStripMenuItem.DropDownItems.AddRange(new ToolStripItem[] { resultadosGeneralesToolStripMenuItem, analisisNADPToolStripMenuItem });
+            exportarResultadosToolStripMenuItem.Name = "exportarResultadosToolStripMenuItem";
+            exportarResultadosToolStripMenuItem.Size = new Size(224, 26);
+            exportarResultadosToolStripMenuItem.Text = "Exportar resultados ";
+            // 
+            // resultadosGeneralesToolStripMenuItem
+            // 
+            resultadosGeneralesToolStripMenuItem.Name = "resultadosGeneralesToolStripMenuItem";
+            resultadosGeneralesToolStripMenuItem.Size = new Size(229, 26);
+            resultadosGeneralesToolStripMenuItem.Text = "Resultados Generales";
+            resultadosGeneralesToolStripMenuItem.Click += exportarResultadosToolStripMenuItem_Click;
             // 
             // timerSimulacion
             // 
@@ -659,12 +675,12 @@
             labelDensTraf.TabIndex = 0;
             labelDensTraf.Text = "Densidad de trafico";
             // 
-            // exportarResultadosToolStripMenuItem
+            // analisisNADPToolStripMenuItem
             // 
-            exportarResultadosToolStripMenuItem.Name = "exportarResultadosToolStripMenuItem";
-            exportarResultadosToolStripMenuItem.Size = new Size(224, 26);
-            exportarResultadosToolStripMenuItem.Text = "Exportar resultados ";
-            exportarResultadosToolStripMenuItem.Click += exportarResultadosToolStripMenuItem_Click;
+            analisisNADPToolStripMenuItem.Name = "analisisNADPToolStripMenuItem";
+            analisisNADPToolStripMenuItem.Size = new Size(229, 26);
+            analisisNADPToolStripMenuItem.Text = "Analisis NADP";
+            analisisNADPToolStripMenuItem.Click += analisisNADPToolStripMenuItem_Click;
             // 
             // MenuSimulacion
             // 
@@ -781,5 +797,7 @@
         private ToolStripMenuItem p3ToolStripMenuItem;
         private ToolStripMenuItem cargarPlanDeVueloToolStripMenuItem;
         private ToolStripMenuItem exportarResultadosToolStripMenuItem;
+        private ToolStripMenuItem resultadosGeneralesToolStripMenuItem;
+        private ToolStripMenuItem analisisNADPToolStripMenuItem;
     }
 }
