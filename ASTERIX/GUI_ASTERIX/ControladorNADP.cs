@@ -89,21 +89,29 @@ namespace GUI_ASTERIX
                 int conV2 = resultados.Count(r =>
                     double.IsFinite(r.v2Adoptada));
 
+                int noClarosEntreMuestras = resultados.Count(r =>
+                    r.nadp == "NO CLARO, aceleracion entre muestras");
+
                 MessageBox.Show(
-                    ventana,
-                    "CSV NADP guardado correctamente.\n\n" +
-                    "Planes 24L exportados: " + resultados.Count +
-                    "\nCon ambas IAS disponibles: " + conAmbasIAS +
-                    "\nCon V2 adoptada: " + conV2 +
-                    "\nMargen utilizado: 25 kt" +
-                    "\nNADP 1 estimado: " + nadp1 +
-                    "\nNADP 2 estimado: " + nadp2 +
-                    "\nNo evaluables: " + noEvaluables,
-                    "\nNo concluyentes: " + noConcluyentes +
-                    "\nNo evaluables por datos insuficientes: " + noEvaluables +
-                    "Resultados NADP",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Information);
+                     ventana,
+                     "CSV NADP guardado correctamente.\n\n" +
+                     "Planes 24L exportados: " + resultados.Count +
+                     "\nCon ambas IAS disponibles: " + conAmbasIAS +
+                     "\nCon V2 adoptada: " +
+                         resultados.Count(r => double.IsFinite(r.v2Adoptada)) +
+                     "\nUmbral diferencia IAS: 40 kt" +
+                     "\nLimite de aumento entre muestras iniciales: 25 kt" +
+                     "\nNADP 1 estimado: " + nadp1 +
+                     "\nNADP 2 estimado: " + nadp2 +
+                     "\nNo concluyentes: " +
+                         resultados.Count(r => r.nadp == "NO CONCLUYENTE") +
+                     "\nNo claros por aceleracion entre muestras: " +
+                         resultados.Count(r =>
+                             r.nadp == "NO CLARO, aceleracion entre muestras") +
+                     "\nNo evaluables: " + noEvaluables,
+                     "Resultados NADP",
+                     MessageBoxButtons.OK,
+                     MessageBoxIcon.Information);
             }
 
             catch (Exception ex)
