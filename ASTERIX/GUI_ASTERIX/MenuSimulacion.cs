@@ -3349,11 +3349,24 @@ namespace GUI_ASTERIX
             }
         }
 
+        private Dictionary<Mensaje, string> deteccionesNoAsociadasP3 =
+    new Dictionary<Mensaje, string>();
+
         private void AsignarPlanesVueloP3()
         {
             avionesP3.Clear();
             tiemposSalidaP3.Clear();
             intervalosP3.Clear();
+            deteccionesNoAsociadasP3.Clear();
+
+            // Obtener detecciones CAT48 sin indicativo
+            var mensajesSinIndicativo = ListaMensajes
+                .Where(m => m.categoria == 48 &&
+                            m.tira is TiraDatosDecod048)
+                .Where(m => string.IsNullOrWhiteSpace(
+                    ((TiraDatosDecod048)m.tira).AircrftIddent))
+                .OrderBy(m => ((TiraDatosDecod048)m.tira).TimeOfDay)
+                .ToList();
 
             // Agrupar los mensajes CAT48 por indicativo
             var mensajesPorIndicativo = ListaMensajes
@@ -3431,6 +3444,7 @@ namespace GUI_ASTERIX
 
                         fin = Math.Min(fin, puntoMedio);
                     }
+
                     // Guardar el intervalo correspondiente a este vuelo
                     intervalosP3[plan] = (inicio, fin);
 
@@ -3445,6 +3459,101 @@ namespace GUI_ASTERIX
                                    tiempo >= inicio &&
                                    tiempo < fin;
                         })
+                        .OrderBy(m =>
+                            ((TiraDatosDecod048)m.tira).TimeOfDay)
+                        .ToList();
+
+                    // Detecciones originales del vuelo con indicativo
+                    var deteccionesReferencia = mensajesVuelo
+                        .Select(m => (TiraDatosDecod048)m.tira)
+                        .ToList();
+
+                    // Recuperar detecciones sin indicativo
+                    foreach (Mensaje mensaje in mensajesSinIndicativo)
+                    {
+                        TiraDatosDecod048 datos =
+                            (TiraDatosDecod048)mensaje.tira;
+
+                        // Comprobar el intervalo temporal del vuelo
+                        if (!double.IsFinite(datos.TimeOfDay) ||
+                            datos.TimeOfDay < inicio ||
+                            datos.TimeOfDay >= fin)
+                            continue;
+
+                        // Buscar una detección cercana con Target Address
+                        bool coincideDireccion = deteccionesReferencia.Any(d =>
+                            !string.IsNullOrWhiteSpace(datos.AircrftAddrs) &&
+                            string.Equals(d.AircrftAddrs, datos.AircrftAddrs,
+                                StringComparison.OrdinalIgnoreCase) &&
+                            Math.Abs(d.TimeOfDay - datos.TimeOfDay) <= 12);
+
+                        // Si falta Target Address, comprobar Modo 3/A
+                        bool coincideModo3A = deteccionesReferencia.Any(d =>
+                            string.IsNullOrWhiteSpace(datos.AircrftAddrs) &&
+                            datos.mode3.V == 0 &&
+                            datos.mode3.G == 0 &&
+                            d.mode3.V == 0 &&
+                            d.mode3.G == 0 &&
+                            !string.IsNullOrWhiteSpace(datos.mode3.reply) &&
+                            datos.mode3.reply == d.mode3.reply &&
+                            Math.Abs(d.TimeOfDay - datos.TimeOfDay) <= 12);
+
+                        if (coincideDireccion || coincideModo3A)
+                        {
+                            int candidatos = 0;
+
+                            // Comprobar si existen otros indicativos compatibles
+                            foreach (var grupo in mensajesPorIndicativo)
+                            {
+                                bool coincide = grupo.Value.Any(m =>
+                                {
+                                    TiraDatosDecod048 d =
+                                        (TiraDatosDecod048)m.tira;
+
+                                    if (!double.IsFinite(d.TimeOfDay) ||
+                                        Math.Abs(d.TimeOfDay -
+                                                 datos.TimeOfDay) > 12)
+                                        return false;
+
+                                    // Comprobar Target Address
+                                    if (!string.IsNullOrWhiteSpace(
+                                        datos.AircrftAddrs))
+                                    {
+                                        return string.Equals(
+                                            d.AircrftAddrs,
+                                            datos.AircrftAddrs,
+                                            StringComparison.OrdinalIgnoreCase);
+                                    }
+
+                                    // Comprobar Modo 3/A
+                                    return datos.mode3.V == 0 &&
+                                           datos.mode3.G == 0 &&
+                                           d.mode3.V == 0 &&
+                                           d.mode3.G == 0 &&
+                                           !string.IsNullOrWhiteSpace(
+                                               datos.mode3.reply) &&
+                                           datos.mode3.reply == d.mode3.reply;
+                                });
+
+                                if (coincide)
+                                    candidatos++;
+                            }
+
+                            // Asociar si existe un único candidato
+                            if (candidatos == 1)
+                            {
+                                mensajesVuelo.Add(mensaje);
+                            }
+                            else
+                            {
+                                deteccionesNoAsociadasP3[mensaje] =
+                                    "Asociación ambigua";
+                            }
+                        }
+                    }
+
+                    // Ordenar todas las detecciones cronológicamente
+                    mensajesVuelo = mensajesVuelo
                         .OrderBy(m =>
                             ((TiraDatosDecod048)m.tira).TimeOfDay)
                         .ToList();
@@ -3484,6 +3593,31 @@ namespace GUI_ASTERIX
 
                 // Conservar todos los planes, incluso sin radar
                 avionesP3.Add(avion);
+            }
+
+            // Obtener las detecciones asociadas
+            var mensajesAsociados = new HashSet<Mensaje>();
+
+            foreach (AvionSimulacion avion in avionesP3)
+            {
+                if (avion.mensajesRadarP3 == null)
+                    continue;
+
+                foreach (Mensaje mensaje in avion.mensajesRadarP3)
+                {
+                    mensajesAsociados.Add(mensaje);
+                }
+            }
+
+            // Registrar las detecciones que no se han asociado
+            foreach (Mensaje mensaje in mensajesSinIndicativo)
+            {
+                if (!mensajesAsociados.Contains(mensaje) &&
+                    !deteccionesNoAsociadasP3.ContainsKey(mensaje))
+                {
+                    deteccionesNoAsociadasP3[mensaje] =
+                        "Sin asociación válida en la trayectoria";
+                }
             }
         }
 
