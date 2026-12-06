@@ -5769,13 +5769,14 @@ namespace GUI_ASTERIX
                 }
             }
         }
-
-        private void analisisNADPToolStripMenuItem_Click(object sender, EventArgs e)
+        private void analisisNADPToolStripMenuItem_Click(
+            object sender, EventArgs e)
         {
             ControladorNADP.AnalizarYExportar(
                 this,
                 avionesP3,
-                ListaMensajes.Count > 0);
+                ListaMensajes.Count > 0,
+                ObtenerTrayectoriaP3);
         }
     }
 }

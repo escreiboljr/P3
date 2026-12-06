@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using GUI_ASTERIX;
 
 namespace P3
 {
@@ -99,7 +100,9 @@ namespace P3
         private const int muestrasMinimasSuperacion = 3;
 
         public static List<ResultadoNADP> Analizar(
-            IEnumerable<AvionSimulacion> aviones)
+    IEnumerable<AvionSimulacion> aviones,
+    Func<AvionSimulacion,
+        List<MenuSimulacion.MuestraTrayectoriaP3>> obtenerTrayectoria)
         {
             ArgumentNullException.ThrowIfNull(aviones);
 
@@ -171,12 +174,13 @@ namespace P3
                     continue;
                 }
 
-                // BuscarNivel recibe altitudes QNH, no alturas AAL.
+                var muestras = obtenerTrayectoria(avion);
+
                 resultado.nivel800 = BuscarNivel(
-                    datos, 800 + elevacionAerodromoFt);
+                    datos, muestras, 800 + elevacionAerodromoFt);
 
                 resultado.nivel3000 = BuscarNivel(
-                    datos, 3000 + elevacionAerodromoFt);
+                    datos, muestras, 3000 + elevacionAerodromoFt);
 
                 AnalizarVentanas(datos, resultado);
             }
@@ -397,68 +401,77 @@ namespace P3
         }
 
         private static NivelNADP BuscarNivel(
-            List<TiraDatosDecod048> datos,
-            double objetivo)
+     List<TiraDatosDecod048> datos,
+     List<MenuSimulacion.MuestraTrayectoriaP3> muestras,
+     double objetivo)
         {
             NivelNADP resultado = new NivelNADP();
 
-            for (int i = 0; i < datos.Count; i++)
+            for (int i = 1; i < muestras.Count; i++)
             {
-                TiraDatosDecod048 actual = datos[i];
+                var anterior = muestras[i - 1];
+                var actual = muestras[i];
 
-                bool nivelExactoInicial =
-                    i == 0 &&
-                    actual.altitudQNHFt == objetivo;
-
-                bool cruceAscendente =
-                    i > 0 &&
-                    datos[i - 1].altitudQNHFt < objetivo &&
-                    actual.altitudQNHFt >= objetivo;
-
-                if (!nivelExactoInicial && !cruceAscendente)
+                // Comprobar que las altitudes son válidas
+                if (!anterior.altitudValida ||
+                    !actual.altitudValida)
                     continue;
 
-                resultado.tiempoNivel = actual.TimeOfDay;
-                resultado.altitudNivel = actual.altitudQNHFt;
+                // Comprobar la continuidad temporal
+                if (actual.tiempo - anterior.tiempo > 1.001)
+                    continue;
 
-                if (i > 0)
+                // Buscar el cruce ascendente del nivel
+                if (anterior.altitud >= objetivo ||
+                    actual.altitud < objetivo)
+                    continue;
+
+                // Comprobar las detecciones QNH originales
+                var radarAnterior = datos.LastOrDefault(d =>
+                    d.TimeOfDay <= anterior.tiempo);
+
+                var radarPosterior = datos.FirstOrDefault(d =>
+                    d.TimeOfDay >= actual.tiempo);
+
+                if (radarAnterior == null ||
+                    radarPosterior == null)
+                    continue;
+
+                if (radarPosterior.TimeOfDay -
+                    radarAnterior.TimeOfDay > huecoMaximoSegundos)
+                    continue;
+
+                if (radarAnterior.altitudQNHFt >= objetivo ||
+                    radarPosterior.altitudQNHFt < objetivo)
+                    continue;
+
+                // Guardar el cruce del nivel
+                resultado.tiempoNivel = actual.tiempo;
+                resultado.altitudNivel = actual.altitud;
+
+                // Buscar una IAS real posterior al cruce
+                foreach (var deteccion in datos)
                 {
-                    double intervalo =
-                        actual.TimeOfDay - datos[i - 1].TimeOfDay;
-
-                    if (intervalo <= 0 ||
-                        intervalo > huecoMaximoSegundos)
-                    {
-                        resultado.estado =
-                            "HUECO EXCESIVO EN EL CRUCE";
-                        return resultado;
-                    }
-                }
-
-                // Primera IAS válida desde la detección del nivel.
-                for (int j = i; j < datos.Count; j++)
-                {
-                    TiraDatosDecod048 muestra = datos[j];
+                    if (deteccion.TimeOfDay < actual.tiempo)
+                        continue;
 
                     double retardo =
-                        muestra.TimeOfDay - actual.TimeOfDay;
+                        deteccion.TimeOfDay - actual.tiempo;
 
                     if (retardo > esperaMaximaIAS)
                         break;
 
-                    double ias =
-                        muestra.ModeS?.BDS60?.IAS ?? double.NaN;
+                    double ias = ObtenerIAS(deteccion);
 
-                    if (!double.IsFinite(ias) || ias <= 0)
+                    if (!double.IsFinite(ias))
                         continue;
 
                     resultado.ias = ias;
-                    resultado.tiempoIAS = muestra.TimeOfDay;
-                    resultado.altitudIAS = muestra.altitudQNHFt;
+                    resultado.tiempoIAS = deteccion.TimeOfDay;
+                    resultado.altitudIAS = deteccion.altitudQNHFt;
 
-                    resultado.estado = j == i
-                        ? "IAS EN DETECCION DEL NIVEL"
-                        : "IAS VALIDA POSTERIOR";
+                    resultado.estado =
+                        "IAS REAL TRAS CRUCE INTERPOLADO";
 
                     return resultado;
                 }
@@ -469,8 +482,9 @@ namespace P3
                 return resultado;
             }
 
-            // Si la captura comienza por encima del nivel,
-            // no se inventa una muestra a ese nivel.
+            resultado.estado =
+                "SIN CRUCE INTERPOLADO VALIDO";
+
             return resultado;
         }
 
