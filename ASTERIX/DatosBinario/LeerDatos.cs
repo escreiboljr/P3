@@ -9,12 +9,17 @@ namespace Archvios
     public class LeerDatos
     {
         private readonly CorrectorQnh correctorQnh = new CorrectorQnh();
+
+        // Detecciones exteriores para comprobar la salida de TMA
+        public List<Mensaje> MensajesFueraZonaP3 { get; }
+            = new List<Mensaje>();
         public double qnhReferencia { get; set; } = double.NaN;
         public List<Mensaje> DatosProcesados(string nombreArchivo, IProgress<int> progreso = null)
         {
             ultimosBPS.Clear();
             ultimosTiemposBPS.Clear();
             correctorQnh.Reiniciar();
+            MensajesFueraZonaP3.Clear();
             List<Mensaje> listaTiras = new List<Mensaje>();
             Queue<byte> cola = new Queue<byte>();
 
@@ -84,20 +89,38 @@ namespace Archvios
                 Queue<byte> colaMensaje = new Queue<byte>(mensajeBytes);
 
                 // Decodificar
+
                 if (categoria == 48)
                 {
                     var tira48 = DecodificarCAT048(colaMensaje);
-                    if (tira48.PositionCorrectedLatLonAlt[0] > 40.9 &&
-                        tira48.PositionCorrectedLatLonAlt[0] < 41.7 &&
-                        tira48.PositionCorrectedLatLonAlt[1] > 1.5 &&
-                        tira48.PositionCorrectedLatLonAlt[1] < 2.6)
+
+                    double lat = tira48.PositionCorrectedLatLonAlt[0];
+                    double lon = tira48.PositionCorrectedLatLonAlt[1];
+
+                    // Comprobar que la posición es válida
+                    if (double.IsFinite(lat) && double.IsFinite(lon))
                     {
-                        if (tira48.mode3.reply == "7777")
-                        { listaTiras.Add(new Mensaje { categoria = categoria, tira = tira48, TransFijo = true }); }
+                        Mensaje mensaje = new Mensaje
+                        {
+                            categoria = categoria,
+                            tira = tira48,
+                            TransFijo = tira48.mode3.reply == "7777"
+                        };
+
+                        // Conservar los mensajes dentro de la zona de estudio
+                        if (lat > 40.9 && lat < 41.7 &&
+                            lon > 1.5 && lon < 2.6)
+                        {
+                            listaTiras.Add(mensaje);
+                        }
                         else
-                        { listaTiras.Add(new Mensaje { categoria = categoria, tira = tira48, TransFijo = false }); }
+                        {
+                            // Guardar las detecciones exteriores para el P3
+                            MensajesFueraZonaP3.Add(mensaje);
+                        }
                     }
                 }
+
                 else if (categoria == 21)
                 {
                     var tira21 = DecodificarCAT021(colaMensaje);
@@ -183,6 +206,7 @@ namespace Archvios
             ultimosBPS.Clear();
             ultimosTiemposBPS.Clear();
             correctorQnh.Reiniciar();
+            MensajesFueraZonaP3.Clear();
 
             List<Mensaje> resultado = new List<Mensaje>();
             Queue<byte> cola = new Queue<byte>();

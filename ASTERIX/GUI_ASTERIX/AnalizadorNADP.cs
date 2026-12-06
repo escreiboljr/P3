@@ -57,6 +57,11 @@ namespace P3
         public double tiempoConfirmacionPosteriorS { get; set; } = double.NaN;
 
         public double incrementoConfirmado { get; set; } = double.NaN;
+        public double iasPrimeraMuestra800 { get; set; } = double.NaN;
+
+        public double iasUltimaMuestra800 { get; set; } = double.NaN;
+
+        public double incrementoMuestras800 { get; set; } = double.NaN;
 
         public double limiteIAS =>
             double.IsFinite(v2Adoptada)
@@ -66,7 +71,7 @@ namespace P3
         public int muestrasV2 { get; set; }
 
         public string metodoV2 { get; set; } =
-            "MEDIANA IAS 400-800 FT AAL MENOS 10 KT";
+            "MEDIA 5 IAS DESDE 800 FT AAL MENOS 10 KT";
 
         public double tiempoSuperacion { get; set; } = double.NaN;
         public double alturaSuperacion { get; set; } = double.NaN;
@@ -79,8 +84,8 @@ namespace P3
     {
         // Límites de calidad elegidos para esta implementación.
         // No son umbrales oficiales del procedimiento NADP.
-        private const double huecoMaximoSegundos = 16.1;
-        private const double esperaMaximaIAS = 12.0;
+        private const double huecoMaximoSegundos = 12.5;
+        private const double esperaMaximaIAS = 12.5;
 
         // Altitud QNH menos elevación del aeródromo = altura AAL.
         // AAL: sobre el nivel del aeródromo.
@@ -498,6 +503,9 @@ namespace P3
                 "Muestras base800",
                 "Metodo V2",
                 "Altura ultima muestra base800 ft AAL",
+                "IAS primera muestra base800 kt",
+                "IAS ultima muestra base800 kt",
+                "Incremento entre muestras base800 kt",
                 "IAS llegada3000 interpolada kt",
                 "Muestras desde3000",
                 "Altura ultima muestra desde3000 ft AAL",
@@ -547,6 +555,15 @@ namespace P3
                             resultado.alturaUltimaMuestra800),
 
                         ExportarResultadosP3.Numero(
+                            resultado.iasPrimeraMuestra800),
+
+                        ExportarResultadosP3.Numero(
+                            resultado.iasUltimaMuestra800),
+
+                        ExportarResultadosP3.Numero(
+                            resultado.incrementoMuestras800),
+
+                        ExportarResultadosP3.Numero(
                             resultado.iasLlegada3000),
 
                         resultado.muestras3000.ToString(
@@ -593,7 +610,6 @@ namespace P3
             valores.Add(ExportarResultadosP3.Numero(nivel.ias));
             valores.Add(ExportarResultadosP3.Hora(nivel.tiempoIAS));
             valores.Add(ExportarResultadosP3.Numero(nivel.altitudIAS));
-
             valores.Add(ExportarResultadosP3.Hora(nivel.tiempoNivel));
             valores.Add(ExportarResultadosP3.Numero(nivel.altitudNivel));
 
@@ -663,6 +679,16 @@ namespace P3
                     "MENOS DE 5 IAS CONTINUAS DESDE 800 FT";
                 return;
             }
+
+            resultado.iasPrimeraMuestra800 =
+                ObtenerIAS(iniciales[0]);
+
+            resultado.iasUltimaMuestra800 =
+                ObtenerIAS(iniciales[iniciales.Count - 1]);
+
+            resultado.incrementoMuestras800 =
+                resultado.iasUltimaMuestra800 -
+                resultado.iasPrimeraMuestra800;
 
             resultado.iasInicial = Mediana(
                 iniciales.Select(ObtenerIAS));
@@ -766,6 +792,29 @@ namespace P3
 
                 resultado.incrementoConfirmado = incrementoGrupo;
                 break;
+            }
+
+            // Comprobar si la referencia inicial ya incluye aceleración.
+            if (resultado.incrementoMuestras800 > 25.0)
+            {
+                if (resultado.diferenciaIAS > umbralDiferenciaIAS)
+                {
+                    resultado.nadp = "NADP 2";
+                    resultado.estado =
+                        "ESTIMADO: ACELERACION ENTRE MUESTRAS INICIALES " +
+                        "Y DIFERENCIA AL LLEGAR A 3000 FT MAYOR DE 40 KT";
+                }
+                else
+                {
+                    resultado.nadp =
+                        "NO CLARO, aceleracion entre muestras";
+
+                    resultado.estado =
+                        "AUMENTO ENTRE MUESTRAS INICIALES MAYOR DE 25 KT " +
+                        "SIN SUPERAR EL UMBRAL DE 40 KT AL LLEGAR A 3000 FT";
+                }
+
+                return;
             }
 
             if (resultado.diferenciaIAS > umbralDiferenciaIAS)
