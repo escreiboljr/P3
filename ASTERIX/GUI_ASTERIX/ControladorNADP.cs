@@ -12,7 +12,8 @@ namespace GUI_ASTERIX
         public static void AnalizarYExportar(
             IWin32Window ventana,
             List<AvionSimulacion> aviones,
-            bool hayDatosRadar)
+            bool hayDatosRadar,
+            Func<AvionSimulacion, List<MenuSimulacion.MuestraTrayectoriaP3>> obtenerTrayectoria )
         {
             if (!hayDatosRadar || aviones == null || aviones.Count == 0)
             {
@@ -64,7 +65,7 @@ namespace GUI_ASTERIX
             try
             {
                 List<ResultadoNADP> resultados =
-                    AnalizadorNADP.Analizar(aviones);
+                   AnalizadorNADP.Analizar(aviones, obtenerTrayectoria);
 
                 AnalizadorNADP.Exportar(
                     guardar.FileName,

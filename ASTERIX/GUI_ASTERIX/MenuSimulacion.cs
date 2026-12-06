@@ -30,6 +30,9 @@ namespace GUI_ASTERIX
         private double tiempoInicioSimulacion = 0;
         private double tiempoFinSimulacion = 0;
         private List<Mensaje> ListaMensajes = new List<Mensaje>();
+
+        // Mensajes radar fuera de la zona de estudio del P3
+        private List<Mensaje> mensajesFueraZonaP3 = new List<Mensaje>();
         private List<Mensaje> ListaMensajesFiltrados = new List<Mensaje>();
         private List<AvionSimulacion> AvionesActuales = new List<AvionSimulacion>();
         private List<AvionSimulacion> MensajesActuales = new List<AvionSimulacion>();
@@ -42,6 +45,9 @@ namespace GUI_ASTERIX
         // Instante de salida de TMA de cada plan de vuelo
         private Dictionary<PlanVueloP3, double> tiemposSalidaP3 =
             new Dictionary<PlanVueloP3, double>();
+        // Motivo de salida de la TMA de cada vuelo
+        private Dictionary<PlanVueloP3, string> motivosSalidaP3 =
+            new Dictionary<PlanVueloP3, string>();
 
         // Intervalo temporal asignado a cada plan
         private Dictionary<PlanVueloP3, (double inicio, double fin)> intervalosP3 =
@@ -1020,6 +1026,7 @@ namespace GUI_ASTERIX
             try
             {
                 List<Mensaje> nuevosMensajes;
+                List<Mensaje> nuevosMensajesFueraZona = new List<Mensaje>();
 
                 // Leer y decodificar los archivos mostrando el progreso
                 using (FormCargando cargando = new FormCargando())
@@ -1041,10 +1048,17 @@ namespace GUI_ASTERIX
 
                             // Combinar los archivos eliminando solapamientos
                             // y decodificar los mensajes resultantes
-                            return lector.DatosProcesadosMultiples(
+
+                            var mensajes = lector.DatosProcesadosMultiples(
                                 archivos,
                                 progreso
                             );
+
+                            // Recuperar las detecciones exteriores de la TMA
+                            nuevosMensajesFueraZona = lector.MensajesFueraZonaP3;
+
+                            return mensajes;
+
                         });
                     }
                     finally
@@ -1084,11 +1098,17 @@ namespace GUI_ASTERIX
                 RestablecerFiltros();
 
                 ListaMensajes = nuevosMensajes;
+                mensajesFueraZonaP3 = nuevosMensajesFueraZona;
+
+                // Comprobar cuántas detecciones exteriores se han guardado
+                Debug.WriteLine("Detecciones fuera de TMA: " +
+                    mensajesFueraZonaP3.Count);
                 // Desactivar el filtro P3 al cambiar los datos radar
                 mostrarSoloAvionesP3 = false;
                 mensajesVisiblesP3.Clear();
                 avionesP3.Clear();
                 tiemposSalidaP3.Clear();
+                motivosSalidaP3.Clear();
                 intervalosP3.Clear();
 
                 Filtros gestorFiltros = new Filtros();
@@ -2853,6 +2873,8 @@ namespace GUI_ASTERIX
                     // Asociar radar con los planes
                     AsignarPlanesVueloP3();
 
+                    ValidarTrayectoriasP3();
+
                     // Asignar precedentes por pista y ATOT
                     AsignarAvionesPrecedentesP3();
 
@@ -2878,6 +2900,8 @@ namespace GUI_ASTERIX
                     int incumplimientosRadarTMA = 0;
 
                     int incumplimientosEstelaTWR = 0;
+                    int incumplimientosTiempoEstelaTWR = 0;
+                    int incumplimientosTotalesEstelaTWR = 0;
                     int incumplimientosEstelaTMA = 0;
 
                     int perdidasRadarTWR = 0;
@@ -2958,13 +2982,26 @@ namespace GUI_ASTERIX
                         // 3.2. SEPARACIÓN POR ESTELA
                         // ======================================
 
+
                         CalcularIncumplimientoEstelaP3(avion);
 
+                        // Incumplimientos por distancia en TWR
                         if (avion.incumplimientoEstelaTWR == true)
                             incumplimientosEstelaTWR++;
 
+                        // Incumplimientos por tiempo en TWR
+                        if (avion.incumplimientoTiempoEstelaTWR == true)
+                            incumplimientosTiempoEstelaTWR++;
+
+                        // Incumplimientos totales en TWR sin repetir parejas
+                        if (avion.incumplimientoEstelaTWR == true ||
+                            avion.incumplimientoTiempoEstelaTWR == true)
+                            incumplimientosTotalesEstelaTWR++;
+
+                        // Incumplimientos por distancia en TMA
                         if (avion.incumplimientoEstelaTMA == true)
                             incumplimientosEstelaTMA++;
+
 
 
                         // ======================================
@@ -3274,6 +3311,17 @@ namespace GUI_ASTERIX
                     // 5. RESUMEN FINAL
                     // ==========================================
 
+
+                    // Contabilizar las salidas de la TMA según su motivo
+                    int salidasGeograficas = motivosSalidaP3.Values.Count(
+                        motivo => motivo == "LÍMITE GEOGRÁFICO");
+
+                    int salidasPorAltitud = motivosSalidaP3.Values.Count(
+                        motivo => motivo == "ALTITUD SUPERIOR A 6000 FT");
+
+                    int salidasTotales = tiemposSalidaP3.Count;
+
+
                     MessageBox.Show(
                         "RESUMEN PROYECTO 3\n\n" +
 
@@ -3289,15 +3337,30 @@ namespace GUI_ASTERIX
                         "\nTWR no calculadas: " + separacionesNoCalculadas +
                         "\nTMA calculadas: " + minimasCalculadas +
 
+
+                        "\n\nSALIDAS DE TMA\n" +
+                        "Por límite geográfico: " + salidasGeograficas +
+                        "\nPor altitud: " + salidasPorAltitud +
+                        "\nTotal salidas registradas: " + salidasTotales +
+
+
                         "\n\nINCUMPLIMIENTOS HORIZONTALES RADAR\n" +
                         "Radar TWR (< 3 NM): " +
                         incumplimientosRadarTWR +
                         "\nRadar TMA (< 3 NM): " +
                         incumplimientosRadarTMA +
 
+
                         "\n\nINCUMPLIMIENTOS POR ESTELA\n" +
-                        "Estela TWR: " + incumplimientosEstelaTWR +
-                        "\nEstela TMA: " + incumplimientosEstelaTMA +
+                        "Estela TWR por distancia: " +
+                        incumplimientosEstelaTWR +
+                        "\nEstela TWR por tiempo: " +
+                        incumplimientosTiempoEstelaTWR +
+                        "\nEstela TWR total sin duplicados: " +
+                        incumplimientosTotalesEstelaTWR +
+                        "\nEstela TMA: " +
+                        incumplimientosEstelaTMA +
+
 
                         "\n\nPÉRDIDAS OPERATIVAS\n" +
                         "Radar TWR: " + perdidasRadarTWR +
@@ -3356,11 +3419,20 @@ namespace GUI_ASTERIX
         {
             avionesP3.Clear();
             tiemposSalidaP3.Clear();
+            motivosSalidaP3.Clear();
             intervalosP3.Clear();
             deteccionesNoAsociadasP3.Clear();
 
+            // Incorporar las detecciones exteriores para identificar el momento en que cada avión sale de la TMA
+            var mensajesParaAsociarP3 = ListaMensajes
+                .Concat(mensajesFueraZonaP3.Where(m =>
+                    !m.TransFijo &&
+                    m.tira is TiraDatosDecod048 d &&
+                    d.TrckStatus.CNF != 1))
+                .ToList();
+
             // Obtener detecciones CAT48 sin indicativo
-            var mensajesSinIndicativo = ListaMensajes
+            var mensajesSinIndicativo = mensajesParaAsociarP3
                 .Where(m => m.categoria == 48 &&
                             m.tira is TiraDatosDecod048)
                 .Where(m => string.IsNullOrWhiteSpace(
@@ -3369,7 +3441,7 @@ namespace GUI_ASTERIX
                 .ToList();
 
             // Agrupar los mensajes CAT48 por indicativo
-            var mensajesPorIndicativo = ListaMensajes
+            var mensajesPorIndicativo = mensajesParaAsociarP3
                 .Where(m =>
                     m.categoria == 48 &&
                     m.tira is TiraDatosDecod048)
@@ -3558,37 +3630,65 @@ namespace GUI_ASTERIX
                             ((TiraDatosDecod048)m.tira).TimeOfDay)
                         .ToList();
 
-                    // Buscar la primera detección de salida de TMA
-                    Mensaje mensajeSalida = mensajesVuelo
-                        .FirstOrDefault(m =>
-                        {
-                            TiraDatosDecod048 datos =
-                                (TiraDatosDecod048)m.tira;
 
-                            return HaSalidoDeTMAP3(datos, plan);
-                        });
+                    // Preparar las detecciones del avión dentro de la TMA
+                    avion.mensajesRadarP3 = new List<Mensaje>();
 
-                    // Guardar el instante de salida
-                    if (mensajeSalida != null)
+                    bool detectadoDentro = false;
+
+                    foreach (Mensaje mensaje in mensajesVuelo)
                     {
-                        TiraDatosDecod048 datosSalida =
-                            (TiraDatosDecod048)mensajeSalida.tira;
+                        TiraDatosDecod048 datos =
+                            (TiraDatosDecod048)mensaje.tira;
 
-                        tiemposSalidaP3[plan] =
-                            datosSalida.TimeOfDay;
+                        bool fueraZona = FueraZonaGeograficaP3(datos);
+
+                        // Comprobar que el avión ha sido detectado
+                        // dentro de la zona después del despegue
+                        if (!fueraZona && datos.TimeOfDay >= plan.atot)
+                            detectadoDentro = true;
+
+                        // No considerar una salida geográfica si antes
+                        // no hemos detectado el avión dentro de la zona
+                        if (fueraZona && !detectadoDentro)
+                            continue;
+
+                        // Comprobar si el avión ha salido de la TMA
+                        if (HaSalidoDeTMAP3(datos, plan))
+                        {
+                            // Guardar el instante de salida
+                            tiemposSalidaP3[plan] = datos.TimeOfDay;
+
+                            string motivo = fueraZona
+                                ? "LÍMITE GEOGRÁFICO"
+                                : "ALTITUD SUPERIOR A 6000 FT";
+                            // Guardar el motivo de salida del vuelo
+                            motivosSalidaP3[plan] = motivo;
+                            // Comprobar las coordenadas de las salidas geográficas
+                            if (fueraZona)
+                            {
+                                Debug.WriteLine(
+                                    "SALIDA GEOGRAFICA | " + plan.indicativo +
+                                    " | Latitud: " + datos.PositionCorrectedLatLonAlt[0] +
+                                    " | Longitud: " + datos.PositionCorrectedLatLonAlt[1]);
+                            }
+
+                            Debug.WriteLine(
+                                "SALIDA TMA | " + plan.indicativo +
+                                " | Hora: " +
+                                TimeSpan.FromSeconds(datos.TimeOfDay)
+                                    .ToString(@"hh\:mm\:ss") +
+                                " | Motivo: " + motivo);
+
+                            // Dejar de guardar detecciones al salir
+                            break;
+                        }
+
+                        // Conservar únicamente detecciones interiores
+                        if (!fueraZona)
+                            avion.mensajesRadarP3.Add(mensaje);
                     }
 
-                    // Conservar únicamente las detecciones
-                    // anteriores a la salida de TMA
-                    avion.mensajesRadarP3 = mensajesVuelo
-                        .TakeWhile(m =>
-                        {
-                            TiraDatosDecod048 datos =
-                                (TiraDatosDecod048)m.tira;
-
-                            return !HaSalidoDeTMAP3(datos, plan);
-                        })
-                        .ToList();
                 }
 
                 // Conservar todos los planes, incluso sin radar
@@ -3612,6 +3712,12 @@ namespace GUI_ASTERIX
             // Registrar las detecciones que no se han asociado
             foreach (Mensaje mensaje in mensajesSinIndicativo)
             {
+                // Las detecciones exteriores solo se utilizan
+                // para comprobar la salida de TMA
+                if (FueraZonaGeograficaP3(
+                    (TiraDatosDecod048)mensaje.tira))
+                    continue;
+
                 if (!mensajesAsociados.Contains(mensaje) &&
                     !deteccionesNoAsociadasP3.ContainsKey(mensaje))
                 {
@@ -3619,6 +3725,7 @@ namespace GUI_ASTERIX
                         "Sin asociación válida en la trayectoria";
                 }
             }
+
         }
 
         private void AsignarAvionesPrecedentesP3()
@@ -3960,6 +4067,152 @@ namespace GUI_ASTERIX
             return true;
         }
 
+        private Dictionary<AvionSimulacion, List<MuestraTrayectoriaP3>>
+    trayectoriasP3 =
+    new Dictionary<AvionSimulacion, List<MuestraTrayectoriaP3>>();
+        // Muestra de la trayectoria de un vuelo P3
+        public class MuestraTrayectoriaP3
+        {
+            public double tiempo;
+            public double x;
+            public double y;
+            public double altitud;
+            public bool posicionEstimada;
+            public bool altitudEstimada;
+            // Comprobar si la posición es válida
+            public bool posicionValida =>
+                double.IsFinite(x) && double.IsFinite(y);
+
+            // Comprobar si la altitud es válida
+            public bool altitudValida =>
+                double.IsFinite(altitud);
+        }
+        // Generar muestras de la trayectoria cada segundo
+        private List<MuestraTrayectoriaP3> GenerarTrayectoriaP3(
+            AvionSimulacion avion)
+        {
+            var muestras = new List<MuestraTrayectoriaP3>();
+
+            if (avion == null ||
+                avion.mensajesRadarP3 == null)
+                return muestras;
+
+            // Obtener detecciones radar ordenadas por tiempo
+            var detecciones = avion.mensajesRadarP3
+                .Where(m => m.categoria == 48 &&
+                            m.tira is TiraDatosDecod048)
+                .Select(m => (TiraDatosDecod048)m.tira)
+                .Where(d => double.IsFinite(d.TimeOfDay) &&
+                            d.TimeOfDay >= 0)
+                .OrderBy(d => d.TimeOfDay)
+                .ToList();
+
+            if (detecciones.Count == 0)
+                return muestras;
+
+            double inicio = Math.Ceiling(
+                detecciones.First().TimeOfDay);
+
+            double fin = Math.Floor(
+                detecciones.Last().TimeOfDay);
+
+            // Recorrer la trayectoria segundo a segundo
+            for (double tiempo = inicio; tiempo <= fin; tiempo++)
+            {
+                bool posicionValida = ObtenerPosicionInterpoladaP3(
+                    avion, tiempo, out double x, out double y);
+
+                bool altitudValida = ObtenerAltitudInterpoladaP3(
+                    avion, tiempo, out double altitud);
+
+                // Comprobar si existe una posición real
+                bool posicionReal = detecciones.Any(d =>
+                    Math.Abs(d.TimeOfDay - tiempo) < 0.001 &&
+                    d.PositionCorrectedLatLonAlt != null &&
+                    d.PositionCorrectedLatLonAlt.Count >= 2 &&
+                    double.IsFinite(d.PositionCorrectedLatLonAlt[0]) &&
+                    double.IsFinite(d.PositionCorrectedLatLonAlt[1]));
+
+                // Comprobar si existe una altitud real
+                bool altitudReal = detecciones.Any(d =>
+                    Math.Abs(d.TimeOfDay - tiempo) < 0.001 &&
+                    double.IsFinite(ObtenerAltitudTrabajoP3(d)) &&
+                    (d.CommACAScapability.STAT == 0 ||
+                     d.CommACAScapability.STAT == 2) &&
+                    !HaSalidoDeTMAP3(d, avion.planVuelo));
+
+                MuestraTrayectoriaP3 muestra = new MuestraTrayectoriaP3
+                {
+                    tiempo = tiempo,
+                    x = posicionValida ? x : double.NaN,
+                    y = posicionValida ? y : double.NaN,
+                    altitud = altitudValida ? altitud : double.NaN,
+                    posicionEstimada = posicionValida && !posicionReal,
+                    altitudEstimada = altitudValida && !altitudReal
+                };
+
+                muestras.Add(muestra);
+            }
+
+            return muestras;
+        }
+        // Obtener la trayectoria interpolada de un avión
+        public List<MuestraTrayectoriaP3> ObtenerTrayectoriaP3(
+            AvionSimulacion avion)
+        {
+            if (avion == null)
+                return new List<MuestraTrayectoriaP3>();
+
+            if (trayectoriasP3.TryGetValue(avion, out var muestras))
+            {
+                return muestras;
+            }
+
+            return GenerarTrayectoriaP3(avion);
+        }
+
+        // Consultar una muestra de la trayectoria en un segundo
+        public MuestraTrayectoriaP3 ObtenerMuestraP3(
+            AvionSimulacion avion, double tiempo)
+        {
+            if (avion == null || !double.IsFinite(tiempo))
+                return null;
+
+            var muestras = ObtenerTrayectoriaP3(avion);
+
+            return muestras.FirstOrDefault(m =>
+                Math.Abs(m.tiempo - tiempo) < 0.001);
+        }
+
+        private void ValidarTrayectoriasP3()
+        {
+            trayectoriasP3.Clear();
+
+            foreach (AvionSimulacion avion in avionesP3)
+            {
+                // Generar y guardar la trayectoria interpolada
+                var muestras = GenerarTrayectoriaP3(avion);
+
+                trayectoriasP3[avion] = muestras;
+
+                int posicionesEstimadas = muestras.Count(
+                    m => m.posicionEstimada);
+
+                int altitudesEstimadas = muestras.Count(
+                    m => m.altitudEstimada);
+
+                int altitudesNoValidas = muestras.Count(
+                    m => !double.IsFinite(m.altitud));
+
+                System.Diagnostics.Debug.WriteLine(
+                    avion.identificador +
+                    " | Muestras: " + muestras.Count +
+                    " | Posiciones estimadas: " + posicionesEstimadas +
+                    " | Altitudes estimadas: " + altitudesEstimadas +
+                    " | Altitudes no válidas: " + altitudesNoValidas);
+            }
+        }
+
         private bool ObtenerPosicionInterpoladaP3(
             AvionSimulacion avion,
             double tiempo,
@@ -4049,7 +4302,6 @@ namespace GUI_ASTERIX
             return false;
         }
 
-
         private bool ObtenerAltitudInterpoladaP3(
             AvionSimulacion avion,
             double tiempo,
@@ -4062,7 +4314,7 @@ namespace GUI_ASTERIX
                 !double.IsFinite(tiempo))
                 return false;
 
-            // Obtener detecciones con altitud QNH válida
+            // Obtener detecciones con altitud válida
             var detecciones = avion.mensajesRadarP3
                 .Where(m =>
                     m.categoria == 48 &&
@@ -4070,10 +4322,7 @@ namespace GUI_ASTERIX
                 .Select(m => (TiraDatosDecod048)m.tira)
                 .Where(d =>
                     double.IsFinite(d.TimeOfDay) &&
-                    double.IsFinite(d.altitudQNHFt) &&
-                    d.altitudQNHFt >= 0 &&
-                    double.IsFinite(d.FL.FL) &&
-                    d.FL.V != 1 &&
+                    double.IsFinite(ObtenerAltitudTrabajoP3(d)) &&
                     (d.CommACAScapability.STAT == 0 ||
                      d.CommACAScapability.STAT == 2) &&
                     !HaSalidoDeTMAP3(d, avion.planVuelo))
@@ -4087,10 +4336,10 @@ namespace GUI_ASTERIX
             {
                 TiraDatosDecod048 actual = detecciones[i];
 
-                // Tenemos una altitud en el instante exacto
+                // Si existe una detección en el instante solicitado
                 if (Math.Abs(actual.TimeOfDay - tiempo) < 0.001)
                 {
-                    altitud = actual.altitudQNHFt;
+                    altitud = ObtenerAltitudTrabajoP3(actual);
                     return true;
                 }
 
@@ -4106,23 +4355,35 @@ namespace GUI_ASTERIX
                 if (tiempo < t1 || tiempo > t2)
                     continue;
 
-                // Evitar interpolaciones sobre huecos excesivos
+                // Evitar interpolar sobre huecos excesivos
                 if (t2 <= t1 || t2 - t1 > 12)
                     return false;
 
-                double factor = (tiempo - t1) / (t2 - t1);
+                double h1 = ObtenerAltitudTrabajoP3(anterior);
+                double h2 = ObtenerAltitudTrabajoP3(actual);
 
-                // Interpolación lineal de altitud QNH
-                altitud = anterior.altitudQNHFt +
-                    factor * (actual.altitudQNHFt -
-                              anterior.altitudQNHFt);
+                // Obtener la velocidad vertical inercial
+                double ivv = anterior.ModeS.BDS60?.InertialVS
+                    ?? double.NaN;
 
-                return double.IsFinite(altitud);
+                // Estimar la altitud mediante IVV
+                if (double.IsFinite(ivv))
+                {
+                    altitud = h1 + (ivv / 60.0) * (tiempo - t1);
+                }
+                else
+                {
+                    // Si no hay IVV, utilizar interpolación lineal
+                    double factor = (tiempo - t1) / (t2 - t1);
+
+                    altitud = h1 + factor * (h2 - h1);
+                }
+
+                return double.IsFinite(altitud) && altitud >= 0;
             }
 
             return false;
         }
-
         private double CalcularSeparacionTWRP3(
     AvionSimulacion avion)
         {
@@ -4218,6 +4479,17 @@ namespace GUI_ASTERIX
 
             foreach (TiraDatosDecod048 datos in detecciones)
             {
+
+                // Detener las comparaciones si el seguidor ha salido de la zona de estudio
+                if (avion.planVuelo != null &&
+                    tiemposSalidaP3.TryGetValue(
+                        avion.planVuelo,
+                        out double salidaSeguidor) &&
+                    datos.TimeOfDay >= salidaSeguidor)
+                {
+                    break;
+                }
+
                 if (avion.avionPrecedente.planVuelo != null &&
                     tiemposSalidaP3.TryGetValue(
                         avion.avionPrecedente.planVuelo,
@@ -4253,7 +4525,7 @@ namespace GUI_ASTERIX
                     continue;
 
                 // Comprobar altitud
-                if (!double.IsFinite(datos.altitudQNHFt))
+                if (!double.IsFinite(ObtenerAltitudTrabajoP3(datos)))
                     continue;
 
                 // No utilizar detecciones superiores al límite
@@ -4477,47 +4749,78 @@ namespace GUI_ASTERIX
                 }
             }
         }
-        private bool SuperaAltitudMaximaP3(
-     TiraDatosDecod048 datos)
+        // Obtener la altitud de trabajo para P3
+        private double ObtenerAltitudTrabajoP3(TiraDatosDecod048 datos)
         {
-            if (datos == null)
-                return false;
+            if (datos == null || datos.FL.V != 0)
+                return double.NaN;
 
-            // Utilizar primero la altitud corregida por QNH
+            // Utilizar la altitud corregida por QNH
             if (double.IsFinite(datos.altitudQNHFt) &&
                 datos.altitudQNHFt >= 0)
             {
-                return datos.altitudQNHFt > 6000;
+                return datos.altitudQNHFt;
             }
 
-            // Si no hay QNH, utilizar el FL como aproximación
-            if (datos.FL.V != 1 &&
-                double.IsFinite(datos.FL.FL) &&
-                datos.FL.FL >= 0)
+            // Si no hay QNH, utilizar la altitud de presión
+            if (double.IsFinite(datos.altitudPresionFt) &&
+                datos.altitudPresionFt >= 0)
             {
-                return datos.FL.FL > 60;
+                return datos.altitudPresionFt;
             }
 
-            return false;
+            return double.NaN;
         }
+        private bool SuperaAltitudMaximaP3(TiraDatosDecod048 datos)
+        {
+            double altitud = ObtenerAltitudTrabajoP3(datos);
+
+            return double.IsFinite(altitud) && altitud > 6000;
+        }
+
+
+        private bool FueraZonaGeograficaP3(TiraDatosDecod048 datos)
+        {
+            if (datos == null ||
+                datos.PositionCorrectedLatLonAlt == null ||
+                datos.PositionCorrectedLatLonAlt.Count < 2)
+                return false;
+
+            double lat = datos.PositionCorrectedLatLonAlt[0];
+            double lon = datos.PositionCorrectedLatLonAlt[1];
+
+            // Comprobar que las coordenadas son válidas
+            if (!double.IsFinite(lat) || !double.IsFinite(lon))
+                return false;
+
+            // Comprobar los límites geográficos del P3
+            return lat <= 40.9 || lat >= 41.7 ||
+                   lon <= 1.5 || lon >= 2.6;
+        }
+
+
         private bool HaSalidoDeTMAP3(
-    TiraDatosDecod048 datos,
-    PlanVueloP3 plan)
+            TiraDatosDecod048 datos,
+            PlanVueloP3 plan)
         {
             if (datos == null || plan == null)
                 return false;
 
-            // Comprobar que supera el límite de altitud
-            if (!SuperaAltitudMaximaP3(datos))
-                return false;
-
-            // Comprobar que la detección corresponde
-            // a un instante posterior al despegue
+            // Comprobar que el avión ya ha despegado
             if (!double.IsFinite(datos.TimeOfDay) ||
+                !double.IsFinite(plan.atot) ||
                 datos.TimeOfDay < plan.atot)
                 return false;
 
-            // Comprobar la posición respecto a la pista
+            // Salida por límites geográficos
+            if (FueraZonaGeograficaP3(datos))
+                return true;
+
+            // Salida por superar la altitud máxima
+            if (!SuperaAltitudMaximaP3(datos))
+                return false;
+
+            // Comprobar la posición respecto al DER
             double distanciaDER =
                 CalcularDistanciaDesdeDERP3(
                     datos,
@@ -4526,13 +4829,12 @@ namespace GUI_ASTERIX
             if (!double.IsFinite(distanciaDER))
                 return false;
 
-            // El avión debe haber superado el DER
-            // y encontrarse más allá de las 0,5 NM
             if (distanciaDER < 0.5)
                 return false;
 
             return true;
         }
+
         private string ComprobarEstadoSeparacionP3(
     AvionSimulacion avion)
         {
@@ -4942,6 +5244,17 @@ namespace GUI_ASTERIX
             {
                 double tiempo = datos.TimeOfDay;
 
+                // Detener el estudio si el seguidor ha salido de TMA
+                if (avion.planVuelo != null &&
+                    tiemposSalidaP3.TryGetValue(
+                        avion.planVuelo,
+                        out double salidaSeguidor) &&
+                    tiempo >= salidaSeguidor)
+                {
+                    break;
+                }
+
+
                 // No superar la salida del precedente
                 if (tiemposSalidaP3.TryGetValue(
                     precedente.planVuelo,
@@ -4974,9 +5287,7 @@ namespace GUI_ASTERIX
                 if (!double.IsFinite(datos.FL.FL) ||
                     datos.FL.V == 1)
                     continue;
-
-                if (!double.IsFinite(datos.altitudQNHFt) ||
-                    datos.altitudQNHFt < 0)
+                if (!double.IsFinite(ObtenerAltitudTrabajoP3(datos)))
                     continue;
 
                 if (HaSalidoDeTMAP3(datos, avion.planVuelo))
@@ -5000,7 +5311,7 @@ namespace GUI_ASTERIX
                     out double hp))
                     continue;
 
-                double hs = datos.altitudQNHFt;
+                double hs = ObtenerAltitudTrabajoP3(datos);
 
                 double diferenciaAltitud = Math.Abs(hs - hp);
 
@@ -5348,6 +5659,88 @@ namespace GUI_ASTERIX
                                     loa?.estado)
                             };
 
+
+                        // Obtener la hora de salida de la TMA del precedente
+                        double horaSalidaPrecedente = double.NaN;
+
+                        if (precedente != null &&
+                            tiemposSalidaP3.TryGetValue(
+                                precedente, out double salidaP))
+                        {
+                            horaSalidaPrecedente = salidaP;
+                        }
+
+                        // Obtener la hora de salida de la TMA del seguidor
+                        double horaSalidaSeguidor = double.NaN;
+
+                        if (tiemposSalidaP3.TryGetValue(
+                            seguidor, out double salidaS))
+                        {
+                            horaSalidaSeguidor = salidaS;
+                        }
+
+                        // Obtener el motivo de salida del precedente
+                        string motivoSalidaPrecedente = "N/A";
+
+                        if (precedente != null &&
+                            motivosSalidaP3.TryGetValue(
+                                precedente, out string motivoP))
+                        {
+                            motivoSalidaPrecedente = motivoP;
+                        }
+
+                        // Obtener el motivo de salida del seguidor
+                        string motivoSalidaSeguidor = "N/A";
+
+                        if (motivosSalidaP3.TryGetValue(
+                            seguidor, out string motivoS))
+                        {
+                            motivoSalidaSeguidor = motivoS;
+                        }
+
+                        // Añadir las salidas de TMA al CSV
+                        fila["Hora salida TMA precedente"] =
+                            ExportarResultadosP3.Hora(horaSalidaPrecedente);
+
+                        fila["Motivo salida TMA precedente"] =
+                            ExportarResultadosP3.Texto(motivoSalidaPrecedente);
+
+                        fila["Hora salida TMA seguidor"] =
+                            ExportarResultadosP3.Hora(horaSalidaSeguidor);
+
+                        fila["Motivo salida TMA seguidor"] =
+                            ExportarResultadosP3.Texto(motivoSalidaSeguidor);
+
+
+                        // Comprobar qué criterios de estela son aplicables
+                        bool aplicaDistancia =
+                            double.IsFinite(avion.minimaEstelaTWR);
+
+                        bool aplicaTiempo =
+                            double.IsFinite(avion.tiempoMinimoEstelaTWR);
+
+                        // Incumplimiento total sin duplicar parejas
+                        bool? incumpleEstelaTotal = null;
+
+                        if (avion.incumplimientoEstelaTWR == true ||
+                            avion.incumplimientoTiempoEstelaTWR == true)
+                        {
+                            incumpleEstelaTotal = true;
+                        }
+                        else if ((aplicaDistancia || aplicaTiempo) &&
+                            (!aplicaDistancia ||
+                             avion.incumplimientoEstelaTWR == false) &&
+                            (!aplicaTiempo ||
+                             avion.incumplimientoTiempoEstelaTWR == false))
+                        {
+                            incumpleEstelaTotal = false;
+                        }
+
+                        // Añadir el resultado total al CSV
+                        fila["Inc Estela TWR total"] =
+                            ExportarResultadosP3.Indicador(incumpleEstelaTotal);
+
+
                         filas.Add(fila);
                     }
 
@@ -5376,13 +5769,14 @@ namespace GUI_ASTERIX
                 }
             }
         }
-
-        private void analisisNADPToolStripMenuItem_Click(object sender, EventArgs e)
+        private void analisisNADPToolStripMenuItem_Click(
+            object sender, EventArgs e)
         {
             ControladorNADP.AnalizarYExportar(
                 this,
                 avionesP3,
-                ListaMensajes.Count > 0);
+                ListaMensajes.Count > 0,
+                ObtenerTrayectoriaP3);
         }
     }
 }
