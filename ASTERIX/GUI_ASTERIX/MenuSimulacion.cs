@@ -7,6 +7,10 @@ using GMap.NET;
 using GMap.NET.MapProviders;
 using GMap.NET.WindowsForms;
 using GMap.NET.WindowsForms.Markers;
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Linq;
 using Gst;
 using Microsoft.VisualBasic;
 using Simulacion;
@@ -19,6 +23,7 @@ using System.Drawing;
 using System.Windows.Forms;
 using P3;
 using MultiCAT6.Utils;
+using System.Drawing.Drawing2D;
 
 namespace GUI_ASTERIX
 {
@@ -1106,7 +1111,9 @@ namespace GUI_ASTERIX
                 // Desactivar el filtro P3 al cambiar los datos radar
                 mostrarSoloAvionesP3 = false;
                 mensajesVisiblesP3.Clear();
+                LimpiarCachesCargaP3();
                 avionesP3.Clear();
+                LimpiarEstudioVirajes24L();
                 tiemposSalidaP3.Clear();
                 motivosSalidaP3.Clear();
                 intervalosP3.Clear();
@@ -1226,29 +1233,14 @@ namespace GUI_ASTERIX
 
                 if (mostrarSoloAvionesP3)
                 {
-                    // Solo mostrar detecciones radar CAT48
-                    if (!mensaje.detectadoRadar)
+                    // Comprobar la detección original ya asociada a un vuelo.
+                    // También admite detecciones recuperadas sin indicativo.
+                    if (!mensaje.detectadoRadar ||
+                        mensaje.mensajeOriginal == null ||
+                        !mensajesVisiblesP3.Contains(mensaje.mensajeOriginal))
+                    {
                         continue;
-
-                    // Comprobar que corresponde a un vuelo del Excel
-                    bool esAvionP3 = avionesP3.Any(avion =>
-                        avion.planVuelo != null &&
-                        avion.mensajesRadarP3.Count > 0 &&
-
-                        string.Equals(
-                            avion.identificador?.Trim(),
-                            mensaje.identificador?.Trim(),
-                            StringComparison.OrdinalIgnoreCase) &&
-
-                        mensaje.ultimoTiempo >=
-                            Math.Max(0, avion.planVuelo.atot - 60) &&
-
-                        mensaje.ultimoTiempo <=
-                            Math.Min(86400, avion.planVuelo.atot + 1200)
-                    );
-
-                    if (!esAvionP3)
-                        continue;
+                    }
                 }
 
                 if (!double.IsNaN(mensaje.latitud) &&
@@ -2885,7 +2877,27 @@ namespace GUI_ASTERIX
 
                     mostrarSoloAvionesP3 = true;
 
+                    // Aplicar el filtro de vuelos asociados.
                     ActualizarFiltros();
+
+                    if (ListaMensajesFiltrados.Count > 0)
+                    {
+                        // Situar la reproducción al comienzo de los datos filtrados.
+                        BuscarTiempoInicial();
+
+                        // Dibujar los aviones de ese instante.
+                        ReconstruirAviones(TiempoActual);
+                    }
+                    else
+                    {
+                        MessageBox.Show(
+                            this,
+                            "No quedan detecciones visibles después de aplicar los filtros. " +
+                            "Comprueba los filtros activos y la asociación con los despegues.",
+                            "Despegues",
+                            MessageBoxButtons.OK,
+                            MessageBoxIcon.Warning);
+                    }
 
 
                     // ==========================================
@@ -3098,35 +3110,12 @@ namespace GUI_ASTERIX
 
                     try
                     {
-                        // Buscar Excel de clasificación en
-                        // la carpeta de los planes de vuelo
-                        string carpeta = Path.GetDirectoryName(
-                            explorador.FileName);
-
+                        // Buscar la tabla junto al ejecutable.
                         string rutaClasificacion = Path.Combine(
-                            carpeta,
-                            "Tabla_Clasificacion_aeronaves (2).xlsx");
+                            AppContext.BaseDirectory,
+                            "Tabla_Clasificacion_aeronaves.xlsx");
 
-                        // Selección manual si no se encuentra
-                        if (!File.Exists(rutaClasificacion))
-                        {
-                            using (OpenFileDialog selector =
-                                new OpenFileDialog())
-                            {
-                                selector.Title =
-                                    "Seleccionar tabla de clasificación LoA";
-
-                                selector.Filter =
-                                    "Archivos Excel (*.xlsx)|*.xlsx";
-
-                                if (selector.ShowDialog() == DialogResult.OK)
-                                    rutaClasificacion = selector.FileName;
-                                else
-                                    rutaClasificacion = "";
-                            }
-                        }
-
-                        if (rutaClasificacion != "")
+                        if (File.Exists(rutaClasificacion))
                         {
                             AnalizadorLoAP3 analizador =
                                 new AnalizadorLoAP3(rutaClasificacion);
@@ -3146,28 +3135,8 @@ namespace GUI_ASTERIX
                                         precedente,
                                         avion.planVuelo,
                                         avion.separacionTWR);
-                                if (resultado.incumple == true)
-                                {
-                                    Debug.WriteLine(
-                                        "CLASIFICACIÓN LoA | " +
-                                        avion.identificador +
-                                        " | Modelo precedente en Excel: " +
-                                        analizador.ModeloEncontradoEnExcel(
-                                            precedente?.tipoAeronave) +
-                                        " | Modelo seguidor en Excel: " +
-                                        analizador.ModeloEncontradoEnExcel(
-                                            avion.planVuelo.tipoAeronave)
-                                    );
-                                }
 
-                                // Guardar sin modificar el avión
-                                resultadosLoAP3[avion.planVuelo] =
-                                    resultado;
-
-
-                                // ==================================
-                                // 4.1. CONTADORES LoA
-                                // ==================================
+                                resultadosLoAP3[avion.planVuelo] = resultado;
 
                                 if (resultado.incumple.HasValue)
                                 {
@@ -3180,132 +3149,28 @@ namespace GUI_ASTERIX
                                 {
                                     loaNoEvaluables++;
                                 }
-
-
-                                // ==================================
-                                // 4.2. DIAGNÓSTICO DE INCUMPLIMIENTOS
-                                // ==================================
-
-                                if (resultado.incumple == true)
-                                {
-                                    Debug.WriteLine(
-                                        "LoA INCUMPLE | " +
-
-                                        "Precedente: " +
-                                        (precedente?.indicativo ?? "-") +
-
-                                        " | Modelo: " +
-                                        (precedente?.tipoAeronave ?? "-") +
-
-                                        " | Categoría: " +
-                                        resultado.categoriaPrecedente +
-
-                                        " | SID: " +
-                                        (precedente?.sidDetectada ?? "-") +
-
-                                        " | Grupo: " +
-                                        (precedente?.grupoSID ?? "-") +
-
-                                        " || Seguidor: " +
-                                        avion.identificador +
-
-                                        " | Modelo: " +
-                                        avion.planVuelo.tipoAeronave +
-
-                                        " | Categoría: " +
-                                        resultado.categoriaSeguidor +
-
-                                        " | SID: " +
-                                        avion.planVuelo.sidDetectada +
-
-                                        " | Grupo: " +
-                                        avion.planVuelo.grupoSID +
-
-                                        " | Misma SID: " +
-                                        resultado.mismaSID +
-
-                                        " | Mínimo: " +
-                                        resultado.minimaNM.ToString("F1") +
-                                        " NM" +
-
-                                        " | Real: " +
-                                        resultado.distanciaNM.ToString("F3") +
-                                        " NM"
-                                    );
-                                }
-
-
-                                // ==================================
-                                // 4.3. CASOS NO EVALUABLES
-                                // ==================================
-
-                                // Solo mostrar casos que tienen
-                                // distancia TWR calculada
-                                if (!resultado.incumple.HasValue &&
-                                    double.IsFinite(avion.separacionTWR))
-                                {
-                                    Debug.WriteLine(
-                                        "LoA NO EVALUABLE | " +
-
-                                        "Seguidor: " +
-                                        avion.identificador +
-
-                                        " | Precedente: " +
-                                        (precedente?.indicativo ?? "-") +
-
-                                        " | Motivo: " +
-                                        resultado.estado +
-
-                                        " | Modelo precedente: " +
-                                        (precedente?.tipoAeronave ?? "-") +
-
-                                        " | Modelo seguidor: " +
-                                        avion.planVuelo.tipoAeronave +
-
-                                        " | SID precedente: " +
-                                        (precedente?.sidDetectada ?? "-") +
-
-                                        " | Grupo precedente: " +
-                                        (precedente?.grupoSID ?? "-") +
-
-                                        " | SID seguidor: " +
-                                        avion.planVuelo.sidDetectada +
-
-                                        " | Grupo seguidor: " +
-                                        avion.planVuelo.grupoSID +
-
-                                        " | Distancia TWR: " +
-                                        avion.separacionTWR.ToString("F3") +
-                                        " NM"
-                                    );
-                                }
                             }
 
                             estadoCalculoLoA = "CALCULADA";
                         }
                         else
                         {
+                            // Informar únicamente dentro del resumen final.
                             estadoCalculoLoA =
-                                "NO CALCULADA: Excel no seleccionado";
+                                "NO CALCULADA: falta Tabla_Clasificacion_aeronaves.xlsx";
                         }
                     }
                     catch (Exception ex)
                     {
-                        // Error aislado de LoA
-                        // No modifica los cálculos anteriores
                         resultadosLoAP3.Clear();
 
                         loaEvaluadas = 0;
                         loaIncumplimientos = 0;
                         loaNoEvaluables = 0;
 
-                        estadoCalculoLoA =
-                            "ERROR: " + ex.Message;
-
-                        Debug.WriteLine(
-                            "Error al calcular LoA: " + ex);
+                        // El error aparecerá en el resumen final.
+                        estadoCalculoLoA = "ERROR: " + ex.Message;
                     }
-
 
                     // ==========================================
                     // 5. RESUMEN FINAL
@@ -3417,7 +3282,9 @@ namespace GUI_ASTERIX
 
         private void AsignarPlanesVueloP3()
         {
+            LimpiarCachesCargaP3();
             avionesP3.Clear();
+            LimpiarEstudioVirajes24L();
             tiemposSalidaP3.Clear();
             motivosSalidaP3.Clear();
             intervalosP3.Clear();
@@ -3431,14 +3298,20 @@ namespace GUI_ASTERIX
                     d.TrckStatus.CNF != 1))
                 .ToList();
 
-            // Obtener detecciones CAT48 sin indicativo
             var mensajesSinIndicativo = mensajesParaAsociarP3
-                .Where(m => m.categoria == 48 &&
-                            m.tira is TiraDatosDecod048)
-                .Where(m => string.IsNullOrWhiteSpace(
-                    ((TiraDatosDecod048)m.tira).AircrftIddent))
-                .OrderBy(m => ((TiraDatosDecod048)m.tira).TimeOfDay)
-                .ToList();
+                 .Where(m =>
+                     m.categoria == 48 &&
+                     m.tira is TiraDatosDecod048)
+                 .Where(m =>
+                 {
+                     var d = (TiraDatosDecod048)m.tira;
+
+                     return double.IsFinite(d.TimeOfDay) &&
+                         string.IsNullOrWhiteSpace(d.AircrftIddent);
+                 })
+                 .OrderBy(m =>
+                     ((TiraDatosDecod048)m.tira).TimeOfDay)
+                 .ToList();
 
             // Agrupar los mensajes CAT48 por indicativo
             var mensajesPorIndicativo = mensajesParaAsociarP3
@@ -3457,6 +3330,24 @@ namespace GUI_ASTERIX
                         .ToList(),
                     StringComparer.OrdinalIgnoreCase
                 );
+
+            // Preparar una sola vez las referencias de todos los indicativos.
+            var indiceGlobalCargaP3 = new IndiceReferenciasCargaP3();
+
+            foreach (var grupo in mensajesPorIndicativo)
+            {
+                foreach (var mensaje in grupo.Value)
+                {
+                    indiceGlobalCargaP3.Agregar(
+                        (TiraDatosDecod048)mensaje.tira,
+                        grupo.Key);
+                }
+            }
+
+            indiceGlobalCargaP3.Ordenar();
+
+            // No volver a calcular la ambigüedad del mismo mensaje.
+            var candidatosCargaP3 = new Dictionary<Mensaje, int>();
 
             // Agrupar los planes por indicativo
             var planesPorIndicativo = planesVueloP3
@@ -3536,94 +3427,58 @@ namespace GUI_ASTERIX
                         .ToList();
 
                     // Detecciones originales del vuelo con indicativo
-                    var deteccionesReferencia = mensajesVuelo
-                        .Select(m => (TiraDatosDecod048)m.tira)
-                        .ToList();
+                    // Referencias originales del vuelo.
+                    // No incorporar aquí los mensajes recuperados, para mantener
+                    // el mismo criterio de asociación que utilizábamos antes.
+                    var indiceLocalCargaP3 = new IndiceReferenciasCargaP3();
 
-                    // Recuperar detecciones sin indicativo
-                    foreach (Mensaje mensaje in mensajesSinIndicativo)
+                    foreach (var mensajeReferencia in mensajesVuelo)
                     {
-                        TiraDatosDecod048 datos =
-                            (TiraDatosDecod048)mensaje.tira;
-
-                        // Comprobar el intervalo temporal del vuelo
-                        if (!double.IsFinite(datos.TimeOfDay) ||
-                            datos.TimeOfDay < inicio ||
-                            datos.TimeOfDay >= fin)
-                            continue;
-
-                        // Buscar una detección cercana con Target Address
-                        bool coincideDireccion = deteccionesReferencia.Any(d =>
-                            !string.IsNullOrWhiteSpace(datos.AircrftAddrs) &&
-                            string.Equals(d.AircrftAddrs, datos.AircrftAddrs,
-                                StringComparison.OrdinalIgnoreCase) &&
-                            Math.Abs(d.TimeOfDay - datos.TimeOfDay) <= 12);
-
-                        // Si falta Target Address, comprobar Modo 3/A
-                        bool coincideModo3A = deteccionesReferencia.Any(d =>
-                            string.IsNullOrWhiteSpace(datos.AircrftAddrs) &&
-                            datos.mode3.V == 0 &&
-                            datos.mode3.G == 0 &&
-                            d.mode3.V == 0 &&
-                            d.mode3.G == 0 &&
-                            !string.IsNullOrWhiteSpace(datos.mode3.reply) &&
-                            datos.mode3.reply == d.mode3.reply &&
-                            Math.Abs(d.TimeOfDay - datos.TimeOfDay) <= 12);
-
-                        if (coincideDireccion || coincideModo3A)
-                        {
-                            int candidatos = 0;
-
-                            // Comprobar si existen otros indicativos compatibles
-                            foreach (var grupo in mensajesPorIndicativo)
-                            {
-                                bool coincide = grupo.Value.Any(m =>
-                                {
-                                    TiraDatosDecod048 d =
-                                        (TiraDatosDecod048)m.tira;
-
-                                    if (!double.IsFinite(d.TimeOfDay) ||
-                                        Math.Abs(d.TimeOfDay -
-                                                 datos.TimeOfDay) > 12)
-                                        return false;
-
-                                    // Comprobar Target Address
-                                    if (!string.IsNullOrWhiteSpace(
-                                        datos.AircrftAddrs))
-                                    {
-                                        return string.Equals(
-                                            d.AircrftAddrs,
-                                            datos.AircrftAddrs,
-                                            StringComparison.OrdinalIgnoreCase);
-                                    }
-
-                                    // Comprobar Modo 3/A
-                                    return datos.mode3.V == 0 &&
-                                           datos.mode3.G == 0 &&
-                                           d.mode3.V == 0 &&
-                                           d.mode3.G == 0 &&
-                                           !string.IsNullOrWhiteSpace(
-                                               datos.mode3.reply) &&
-                                           datos.mode3.reply == d.mode3.reply;
-                                });
-
-                                if (coincide)
-                                    candidatos++;
-                            }
-
-                            // Asociar si existe un único candidato
-                            if (candidatos == 1)
-                            {
-                                mensajesVuelo.Add(mensaje);
-                            }
-                            else
-                            {
-                                deteccionesNoAsociadasP3[mensaje] =
-                                    "Asociación ambigua";
-                            }
-                        }
+                        indiceLocalCargaP3.Agregar(
+                            (TiraDatosDecod048)mensajeReferencia.tira,
+                            indicativo);
                     }
 
+                    indiceLocalCargaP3.Ordenar();
+
+                    // Saltar directamente al inicio del intervalo del vuelo.
+                    int inicioSinIndicativo = LimiteInferiorMensajesCargaP3(
+                        mensajesSinIndicativo, inicio);
+
+                    for (int i = inicioSinIndicativo;
+                         i < mensajesSinIndicativo.Count;
+                         i++)
+                    {
+                        Mensaje mensaje = mensajesSinIndicativo[i];
+
+                        var datos = (TiraDatosDecod048)mensaje.tira;
+
+                        // La lista está ordenada: no hace falta seguir recorriéndola.
+                        if (datos.TimeOfDay >= fin)
+                            break;
+
+                        if (!indiceLocalCargaP3.TieneReferenciaCercana(datos))
+                            continue;
+
+                        if (!candidatosCargaP3.TryGetValue(
+                            mensaje, out int candidatos))
+                        {
+                            candidatos =
+                                indiceGlobalCargaP3.ContarIndicativosCercanos(datos);
+
+                            candidatosCargaP3[mensaje] = candidatos;
+                        }
+
+                        if (candidatos == 1)
+                        {
+                            mensajesVuelo.Add(mensaje);
+                        }
+                        else
+                        {
+                            deteccionesNoAsociadasP3[mensaje] =
+                                "Asociación ambigua";
+                        }
+                    }
                     // Ordenar todas las detecciones cronológicamente
                     mensajesVuelo = mensajesVuelo
                         .OrderBy(m =>
@@ -3664,21 +3519,6 @@ namespace GUI_ASTERIX
                                 : "ALTITUD SUPERIOR A 6000 FT";
                             // Guardar el motivo de salida del vuelo
                             motivosSalidaP3[plan] = motivo;
-                            // Comprobar las coordenadas de las salidas geográficas
-                            if (fueraZona)
-                            {
-                                Debug.WriteLine(
-                                    "SALIDA GEOGRAFICA | " + plan.indicativo +
-                                    " | Latitud: " + datos.PositionCorrectedLatLonAlt[0] +
-                                    " | Longitud: " + datos.PositionCorrectedLatLonAlt[1]);
-                            }
-
-                            Debug.WriteLine(
-                                "SALIDA TMA | " + plan.indicativo +
-                                " | Hora: " +
-                                TimeSpan.FromSeconds(datos.TimeOfDay)
-                                    .ToString(@"hh\:mm\:ss") +
-                                " | Motivo: " + motivo);
 
                             // Dejar de guardar detecciones al salir
                             break;
@@ -3951,43 +3791,6 @@ namespace GUI_ASTERIX
         }
 
 
-        private (double x, double y) ProyectarCoordenadasP3(
-            double latitud, double longitud)
-        {
-            // Centro de proyección del TMA Barcelona
-            double latCentro = 41 + 6.0 / 60 + 56.56 / 3600;
-            double lonCentro = 1 + 41.0 / 60 + 33.01 / 3600;
-
-            CoordinatesWGS84 centro = new CoordinatesWGS84(
-                latCentro * GeoUtils.DEGS2RADS,
-                lonCentro * GeoUtils.DEGS2RADS,
-                0
-            );
-
-            GeoUtils geo = new GeoUtils(
-                Math.Sqrt(0.00669437999013),
-                6378137.0,
-                centro
-            );
-
-            CoordinatesWGS84 posicion = new CoordinatesWGS84(
-                latitud * GeoUtils.DEGS2RADS,
-                longitud * GeoUtils.DEGS2RADS,
-                0
-            );
-
-            CoordinatesXYZ geocentrica =
-                geo.change_geodesic2geocentric(posicion);
-
-            CoordinatesXYZ cartesiana =
-                geo.change_geocentric2system_cartesian(geocentrica);
-
-            CoordinatesUVH proyectada =
-                geo.change_system_cartesian2stereographic(cartesiana);
-
-            return (proyectada.U, proyectada.V);
-        }
-
         private bool PosicionRespectoPistaP3(
             TiraDatosDecod048 datos,
             string pista,
@@ -4087,303 +3890,7 @@ namespace GUI_ASTERIX
             public bool altitudValida =>
                 double.IsFinite(altitud);
         }
-        // Generar muestras de la trayectoria cada segundo
-        private List<MuestraTrayectoriaP3> GenerarTrayectoriaP3(
-            AvionSimulacion avion)
-        {
-            var muestras = new List<MuestraTrayectoriaP3>();
 
-            if (avion == null ||
-                avion.mensajesRadarP3 == null)
-                return muestras;
-
-            // Obtener detecciones radar ordenadas por tiempo
-            var detecciones = avion.mensajesRadarP3
-                .Where(m => m.categoria == 48 &&
-                            m.tira is TiraDatosDecod048)
-                .Select(m => (TiraDatosDecod048)m.tira)
-                .Where(d => double.IsFinite(d.TimeOfDay) &&
-                            d.TimeOfDay >= 0)
-                .OrderBy(d => d.TimeOfDay)
-                .ToList();
-
-            if (detecciones.Count == 0)
-                return muestras;
-
-            double inicio = Math.Ceiling(
-                detecciones.First().TimeOfDay);
-
-            double fin = Math.Floor(
-                detecciones.Last().TimeOfDay);
-
-            // Recorrer la trayectoria segundo a segundo
-            for (double tiempo = inicio; tiempo <= fin; tiempo++)
-            {
-                bool posicionValida = ObtenerPosicionInterpoladaP3(
-                    avion, tiempo, out double x, out double y);
-
-                bool altitudValida = ObtenerAltitudInterpoladaP3(
-                    avion, tiempo, out double altitud);
-
-                // Comprobar si existe una posición real
-                bool posicionReal = detecciones.Any(d =>
-                    Math.Abs(d.TimeOfDay - tiempo) < 0.001 &&
-                    d.PositionCorrectedLatLonAlt != null &&
-                    d.PositionCorrectedLatLonAlt.Count >= 2 &&
-                    double.IsFinite(d.PositionCorrectedLatLonAlt[0]) &&
-                    double.IsFinite(d.PositionCorrectedLatLonAlt[1]));
-
-                // Comprobar si existe una altitud real
-                bool altitudReal = detecciones.Any(d =>
-                    Math.Abs(d.TimeOfDay - tiempo) < 0.001 &&
-                    double.IsFinite(ObtenerAltitudTrabajoP3(d)) &&
-                    (d.CommACAScapability.STAT == 0 ||
-                     d.CommACAScapability.STAT == 2) &&
-                    !HaSalidoDeTMAP3(d, avion.planVuelo));
-
-                MuestraTrayectoriaP3 muestra = new MuestraTrayectoriaP3
-                {
-                    tiempo = tiempo,
-                    x = posicionValida ? x : double.NaN,
-                    y = posicionValida ? y : double.NaN,
-                    altitud = altitudValida ? altitud : double.NaN,
-                    posicionEstimada = posicionValida && !posicionReal,
-                    altitudEstimada = altitudValida && !altitudReal
-                };
-
-                muestras.Add(muestra);
-            }
-
-            return muestras;
-        }
-        // Obtener la trayectoria interpolada de un avión
-        public List<MuestraTrayectoriaP3> ObtenerTrayectoriaP3(
-            AvionSimulacion avion)
-        {
-            if (avion == null)
-                return new List<MuestraTrayectoriaP3>();
-
-            if (trayectoriasP3.TryGetValue(avion, out var muestras))
-            {
-                return muestras;
-            }
-
-            return GenerarTrayectoriaP3(avion);
-        }
-
-        // Consultar una muestra de la trayectoria en un segundo
-        public MuestraTrayectoriaP3 ObtenerMuestraP3(
-            AvionSimulacion avion, double tiempo)
-        {
-            if (avion == null || !double.IsFinite(tiempo))
-                return null;
-
-            var muestras = ObtenerTrayectoriaP3(avion);
-
-            return muestras.FirstOrDefault(m =>
-                Math.Abs(m.tiempo - tiempo) < 0.001);
-        }
-
-        private void ValidarTrayectoriasP3()
-        {
-            trayectoriasP3.Clear();
-
-            foreach (AvionSimulacion avion in avionesP3)
-            {
-                // Generar y guardar la trayectoria interpolada
-                var muestras = GenerarTrayectoriaP3(avion);
-
-                trayectoriasP3[avion] = muestras;
-
-                int posicionesEstimadas = muestras.Count(
-                    m => m.posicionEstimada);
-
-                int altitudesEstimadas = muestras.Count(
-                    m => m.altitudEstimada);
-
-                int altitudesNoValidas = muestras.Count(
-                    m => !double.IsFinite(m.altitud));
-
-                System.Diagnostics.Debug.WriteLine(
-                    avion.identificador +
-                    " | Muestras: " + muestras.Count +
-                    " | Posiciones estimadas: " + posicionesEstimadas +
-                    " | Altitudes estimadas: " + altitudesEstimadas +
-                    " | Altitudes no válidas: " + altitudesNoValidas);
-            }
-        }
-
-        private bool ObtenerPosicionInterpoladaP3(
-            AvionSimulacion avion,
-            double tiempo,
-            out double x,
-            out double y)
-        {
-            x = double.NaN;
-            y = double.NaN;
-
-            if (avion == null ||
-                !double.IsFinite(tiempo) ||
-                avion.mensajesRadarP3 == null ||
-                avion.mensajesRadarP3.Count == 0)
-                return false;
-
-            // Obtener detecciones CAT48 con posición y tiempo válidos
-            var detecciones = avion.mensajesRadarP3
-                .Where(m => m.categoria == 48 &&
-                            m.tira is TiraDatosDecod048)
-                .Select(m => (TiraDatosDecod048)m.tira)
-                .Where(d =>
-                    double.IsFinite(d.TimeOfDay) &&
-                    d.TimeOfDay >= 0 &&
-                    d.PositionCorrectedLatLonAlt != null &&
-                    d.PositionCorrectedLatLonAlt.Count >= 2 &&
-                    double.IsFinite(d.PositionCorrectedLatLonAlt[0]) &&
-                    double.IsFinite(d.PositionCorrectedLatLonAlt[1]))
-                .OrderBy(d => d.TimeOfDay)
-                .ToList();
-
-            // Buscar una detección exacta o dos que rodeen
-            // el instante de la primera detección TWR
-            for (int i = 0; i < detecciones.Count; i++)
-            {
-                TiraDatosDecod048 actual = detecciones[i];
-
-                // Si existe una detección en el instante solicitado
-                if (Math.Abs(actual.TimeOfDay - tiempo) < 0.001)
-                {
-                    var posicion = ProyectarCoordenadasP3(
-                        actual.PositionCorrectedLatLonAlt[0],
-                        actual.PositionCorrectedLatLonAlt[1]);
-
-                    x = posicion.x;
-                    y = posicion.y;
-
-                    return true;
-                }
-
-                if (i == 0)
-                    continue;
-
-                TiraDatosDecod048 anterior = detecciones[i - 1];
-
-                double t1 = anterior.TimeOfDay;
-                double t2 = actual.TimeOfDay;
-
-                // El instante debe estar entre las dos muestras
-                if (t1 > tiempo || t2 < tiempo)
-                    continue;
-
-                // Evitar interpolar entre detecciones demasiado
-                // separadas o con tiempos repetidos
-                if (t2 <= t1 || t2 - t1 > 12)
-                    return false;
-
-                // Proyectar las dos posiciones radar
-                var p1 = ProyectarCoordenadasP3(
-                    anterior.PositionCorrectedLatLonAlt[0],
-                    anterior.PositionCorrectedLatLonAlt[1]);
-
-                var p2 = ProyectarCoordenadasP3(
-                    actual.PositionCorrectedLatLonAlt[0],
-                    actual.PositionCorrectedLatLonAlt[1]);
-
-                // Factor de interpolación lineal
-                double factor = (tiempo - t1) / (t2 - t1);
-
-                // Posición estimada en el instante solicitado
-                x = p1.x + factor * (p2.x - p1.x);
-                y = p1.y + factor * (p2.y - p1.y);
-
-                return true;
-            }
-
-            // No hay datos para estimar la posición
-            return false;
-        }
-
-        private bool ObtenerAltitudInterpoladaP3(
-            AvionSimulacion avion,
-            double tiempo,
-            out double altitud)
-        {
-            altitud = double.NaN;
-
-            if (avion == null ||
-                avion.mensajesRadarP3 == null ||
-                !double.IsFinite(tiempo))
-                return false;
-
-            // Obtener detecciones con altitud válida
-            var detecciones = avion.mensajesRadarP3
-                .Where(m =>
-                    m.categoria == 48 &&
-                    m.tira is TiraDatosDecod048)
-                .Select(m => (TiraDatosDecod048)m.tira)
-                .Where(d =>
-                    double.IsFinite(d.TimeOfDay) &&
-                    double.IsFinite(ObtenerAltitudTrabajoP3(d)) &&
-                    (d.CommACAScapability.STAT == 0 ||
-                     d.CommACAScapability.STAT == 2) &&
-                    !HaSalidoDeTMAP3(d, avion.planVuelo))
-                .OrderBy(d => d.TimeOfDay)
-                .ToList();
-
-            if (detecciones.Count == 0)
-                return false;
-
-            for (int i = 0; i < detecciones.Count; i++)
-            {
-                TiraDatosDecod048 actual = detecciones[i];
-
-                // Si existe una detección en el instante solicitado
-                if (Math.Abs(actual.TimeOfDay - tiempo) < 0.001)
-                {
-                    altitud = ObtenerAltitudTrabajoP3(actual);
-                    return true;
-                }
-
-                if (i == 0)
-                    continue;
-
-                TiraDatosDecod048 anterior = detecciones[i - 1];
-
-                double t1 = anterior.TimeOfDay;
-                double t2 = actual.TimeOfDay;
-
-                // Buscar dos detecciones que rodeen el instante
-                if (tiempo < t1 || tiempo > t2)
-                    continue;
-
-                // Evitar interpolar sobre huecos excesivos
-                if (t2 <= t1 || t2 - t1 > 12)
-                    return false;
-
-                double h1 = ObtenerAltitudTrabajoP3(anterior);
-                double h2 = ObtenerAltitudTrabajoP3(actual);
-
-                // Obtener la velocidad vertical inercial
-                double ivv = anterior.ModeS.BDS60?.InertialVS
-                    ?? double.NaN;
-
-                // Estimar la altitud mediante IVV
-                if (double.IsFinite(ivv))
-                {
-                    altitud = h1 + (ivv / 60.0) * (tiempo - t1);
-                }
-                else
-                {
-                    // Si no hay IVV, utilizar interpolación lineal
-                    double factor = (tiempo - t1) / (t2 - t1);
-
-                    altitud = h1 + factor * (h2 - h1);
-                }
-
-                return double.IsFinite(altitud) && altitud >= 0;
-            }
-
-            return false;
-        }
         private double CalcularSeparacionTWRP3(
     AvionSimulacion avion)
         {
@@ -5777,6 +5284,275 @@ namespace GUI_ASTERIX
                 avionesP3,
                 ListaMensajes.Count > 0,
                 ObtenerTrayectoriaP3);
+        }
+
+        private void virajes24LToolStripMenuItem_Click(object sender, EventArgs e)
+        {
+            ControladorVirajes24L.AnalizarYExportar(
+               this,
+               avionesP3,
+               ListaMensajes.Count > 0,
+               MostrarEstudioVirajes24L);
+        }
+
+        private GMapOverlay? capaEstudioVirajes24L;
+
+        private void LimpiarEstudioVirajes24L()
+        {
+            if (capaEstudioVirajes24L == null)
+                return;
+
+            // Liberar los recursos gráficos de las rutas anteriores.
+            foreach (var ruta in capaEstudioVirajes24L.Routes)
+            {
+                ruta.Stroke?.Dispose();
+            }
+
+            foreach (var marcador in capaEstudioVirajes24L.Markers)
+            {
+                marcador.Dispose();
+            }
+
+            capaEstudioVirajes24L.Routes.Clear();
+            capaEstudioVirajes24L.Markers.Clear();
+
+            gMapControl1.Refresh();
+        }
+
+        private void MostrarEstudioVirajes24L(
+            List<ResultadoViraje24L> resultados)
+        {
+            if (capaEstudioVirajes24L == null)
+            {
+                capaEstudioVirajes24L =
+                    new GMapOverlay("estudioVirajes24L");
+
+                gMapControl1.Overlays.Add(
+                    capaEstudioVirajes24L);
+            }
+
+            LimpiarEstudioVirajes24L();
+
+            capaEstudioVirajes24L.IsVisibile = true;
+
+            var puntosEncuadre = new List<PointLatLng>();
+
+            foreach (var resultado in resultados)
+            {
+                Color color;
+                GMarkerGoogleType tipoMarcador;
+
+                if (resultado.cruzaRadial234 == true)
+                {
+                    color = Color.FromArgb(190, Color.Red);
+                    tipoMarcador = GMarkerGoogleType.red_small;
+                }
+                else if (resultado.cruzaRadial234 == false)
+                {
+                    color = Color.FromArgb(170, Color.ForestGreen);
+                    tipoMarcador = GMarkerGoogleType.green_small;
+                }
+                else
+                {
+                    color = Color.FromArgb(200, Color.DarkOrange);
+                    tipoMarcador = GMarkerGoogleType.yellow_small;
+                }
+
+                var trayectoria = resultado.trayectoriaRadial234;
+
+                var segmento = new List<PointLatLng>();
+                double tiempoAnterior = double.NaN;
+                int numeroSegmento = 0;
+
+                void GuardarSegmento()
+                {
+                    if (segmento.Count >= 2)
+                    {
+                        var ruta = new GMapRoute(
+                            segmento.ToList(),
+                            resultado.plan.indicativo +
+                            "_" + resultado.plan.atot +
+                            "_" + numeroSegmento++)
+                        {
+                            Stroke = new Pen(color, 2.0f)
+                        };
+
+                        capaEstudioVirajes24L.Routes.Add(ruta);
+                    }
+
+                    segmento.Clear();
+                }
+
+                foreach (var punto in trayectoria)
+                {
+                    // No dibujar una unión que atraviese
+                    // un hueco temporal excesivo.
+                    if (double.IsFinite(tiempoAnterior) &&
+                        punto.tiempo - tiempoAnterior >
+                            AnalizadorVirajes24L.huecoMaximoRadial234)
+                    {
+                        GuardarSegmento();
+                    }
+
+                    var posicion = new PointLatLng(
+                        punto.latitud,
+                        punto.longitud);
+
+                    segmento.Add(posicion);
+                    puntosEncuadre.Add(posicion);
+
+                    tiempoAnterior = punto.tiempo;
+                }
+
+                GuardarSegmento();
+
+                // Identificar cada vuelo en el final de su tramo.
+                // Es una marca estática del estudio, no un avión
+                // situado en la hora actual de reproducción.
+                if (trayectoria.Count > 0)
+                {
+                    var ultimo = trayectoria[trayectoria.Count - 1];
+
+                    var marcador = new GMarkerGoogle(
+                        new PointLatLng(
+                            ultimo.latitud,
+                            ultimo.longitud),
+                        tipoMarcador)
+                    {
+                        ToolTipText =
+                            resultado.plan.indicativo +
+                            "\nATOT: " +
+                            TimeSpan.FromSeconds(resultado.plan.atot)
+                                .ToString(@"hh\:mm\:ss") +
+                            "\nFin del tramo radar disponible" +
+                            "\n" + resultado.estadoRadial234,
+
+                        ToolTipMode = MarkerTooltipMode.OnMouseOver
+                    };
+
+                    capaEstudioVirajes24L.Markers.Add(marcador);
+                }
+
+                // Marcar también el punto del cruce detectado.
+                if (resultado.cruzaRadial234 == true &&
+                    double.IsFinite(resultado.latitudCruceRadial234) &&
+                    double.IsFinite(resultado.longitudCruceRadial234))
+                {
+                    var marcadorCruce = new GMarkerGoogle(
+                        new PointLatLng(
+                            resultado.latitudCruceRadial234,
+                            resultado.longitudCruceRadial234),
+                        GMarkerGoogleType.red)
+                    {
+                        ToolTipText =
+                            resultado.plan.indicativo +
+                            "\nCruce estimado del radial 234" +
+                            "\nHora: " +
+                            TimeSpan.FromSeconds(
+                                resultado.tiempoCruceRadial234)
+                                .ToString(@"hh\:mm\:ss") +
+                            "\nIntervalo: " +
+                            resultado.intervaloCruceRadial234
+                                .ToString("0.000") + " s",
+
+                        ToolTipMode = MarkerTooltipMode.OnMouseOver
+                    };
+
+                    capaEstudioVirajes24L.Markers.Add(
+                        marcadorCruce);
+                }
+            }
+
+            // Longitud de dibujo suficiente para cubrir las trayectorias.
+            // No limita la distancia a la que se comprueba el cruce.
+            double longitudRadial = 20000.0;
+
+            var inicioRadial =
+                AnalizadorVirajes24L.ObtenerLineaRadial234(1000.0)[0];
+
+            foreach (var resultado in resultados)
+            {
+                foreach (var punto in resultado.trayectoriaRadial234)
+                {
+                    // Estimación conservadora para el encuadre del dibujo.
+                    // Se usa únicamente para elegir cuánto radial dibujar.
+                    double dLat =
+                        (punto.latitud - inicioRadial.latitud) *
+                        111320.0;
+
+                    double dLon =
+                        (punto.longitud - inicioRadial.longitud) *
+                        111320.0 *
+                        Math.Cos(inicioRadial.latitud * Math.PI / 180.0);
+
+                    longitudRadial = Math.Max(
+                        longitudRadial,
+                        Math.Sqrt(dLat * dLat + dLon * dLon) + 1000.0);
+                }
+            }
+
+            var lineaRadial =
+                AnalizadorVirajes24L.ObtenerLineaRadial234(
+                    longitudRadial);
+
+            var puntosRadial = lineaRadial
+                .Select(p => new PointLatLng(
+                    p.latitud,
+                    p.longitud))
+                .ToList();
+
+            var rutaRadial = new GMapRoute(
+                puntosRadial,
+                "Radial 234 BCN")
+            {
+                Stroke = new Pen(Color.Black, 3.0f)
+                {
+                    DashStyle = DashStyle.Dash
+                }
+            };
+
+            capaEstudioVirajes24L.Routes.Add(rutaRadial);
+
+            var marcadorVOR = new GMarkerGoogle(
+                puntosRadial[0],
+                GMarkerGoogleType.blue)
+            {
+                ToolTipText =
+                    "BCN: origen de la recta equivalente al radial 234",
+
+                ToolTipMode = MarkerTooltipMode.OnMouseOver
+            };
+
+            capaEstudioVirajes24L.Markers.Add(marcadorVOR);
+
+            puntosEncuadre.AddRange(puntosRadial);
+
+            if (puntosEncuadre.Count > 0)
+            {
+                double latitudMinima =
+                    puntosEncuadre.Min(p => p.Lat);
+
+                double latitudMaxima =
+                    puntosEncuadre.Max(p => p.Lat);
+
+                double longitudMinima =
+                    puntosEncuadre.Min(p => p.Lng);
+
+                double longitudMaxima =
+                    puntosEncuadre.Max(p => p.Lng);
+
+                const double margen = 0.005;
+
+                var encuadre = RectLatLng.FromLTRB(
+                    longitudMinima - margen,
+                    latitudMaxima + margen,
+                    longitudMaxima + margen,
+                    latitudMinima - margen);
+
+                gMapControl1.SetZoomToFitRect(encuadre);
+            }
+
+            gMapControl1.Refresh();
         }
     }
 }
