@@ -74,6 +74,18 @@ namespace P3
         public double yCruceRadial234 { get; set; } = double.NaN;
 
         public double altitudCruceRadial234 { get; set; } = double.NaN;
+        public double azimutVerdaderoBCN { get; set; } = double.NaN;
+
+        public double radialMagneticoBCNEstimado { get; set; } = double.NaN;
+
+        public double referenciaMagneticaBCN { get; set; } = double.NaN;
+
+        public double distanciaBCNMetros { get; set; } = double.NaN;
+
+        public double distanciaBCNNM =>
+            distanciaBCNMetros / 1852.0;
+
+        public string estadoRadialInicioBCN { get; set; } = "SIN CALCULAR";
 
         // Datos originales de posición preparados una sola vez.
         // Se utilizan tanto para el análisis como para el mapa.
@@ -86,6 +98,7 @@ namespace P3
             double altitud)> trayectoriaRadial234
         { get; } = new();
     }
+
 
     public static class AnalizadorVirajes24L
     {
@@ -363,6 +376,8 @@ namespace P3
             {
                 CalcularCoordenadasInicio(resultado, proyeccion);
 
+                CalcularRadialInicioBCN(resultado);
+
                 resultado.casosParticulares =
                     ObtenerCasosParticulares(resultado);
             }
@@ -617,6 +632,13 @@ namespace P3
                 "Y cruce radial m",
                 "Altitud QNH cruce radial ft",
 
+                "Azimut verdadero BCN a inicio deg",
+                "Radial magnetico BCN a inicio estimado deg",
+                "Referencia magnetica BCN adoptada E deg",
+                "Distancia BCN a inicio m",
+                "Distancia BCN a inicio NM",
+                "Estado radial inicio BCN",
+
                 "Casos particulares"
             };
 
@@ -693,6 +715,13 @@ namespace P3
                     ExportarResultadosP3.Numero(r.yCruceRadial234, 3),
 
                     ExportarResultadosP3.Numero(r.altitudCruceRadial234),
+
+                    ExportarResultadosP3.Numero(r.azimutVerdaderoBCN),
+                    ExportarResultadosP3.Numero(r.radialMagneticoBCNEstimado),
+                    ExportarResultadosP3.Numero(r.referenciaMagneticaBCN),
+                    ExportarResultadosP3.Numero(r.distanciaBCNMetros),
+                    ExportarResultadosP3.Numero(r.distanciaBCNNM),
+                    r.estadoRadialInicioBCN,
 
                     r.casosParticulares
                 });
@@ -1283,7 +1312,27 @@ namespace P3
                             resultado.altitudEstimada) +
                     "\nSID: " + resultado.plan.sidDetectada +
                     "\nModelo: " + resultado.plan.tipoAeronave +
-                    "\nRadial 234: " + resultado.estadoRadial234 +
+                    "\nCruce del radial 234: " + resultado.estadoRadial234 +
+
+                    "\nAzimut verdadero BCN al inicio (deg): " +
+                        ExportarResultadosP3.Numero(
+                            resultado.azimutVerdaderoBCN) +
+
+                    "\nRadial magnetico BCN al inicio estimado (deg): " +
+                        ExportarResultadosP3.Numero(
+                            resultado.radialMagneticoBCNEstimado) +
+
+                    "\nReferencia magnetica adoptada, este positivo (deg): " +
+                        ExportarResultadosP3.Numero(
+                            resultado.referenciaMagneticaBCN) +
+
+                    "\nDistancia desde BCN (NM): " +
+                        ExportarResultadosP3.Numero(
+                            resultado.distanciaBCNNM) +
+
+                    "\nEstado del calculo del radial: " +
+                        resultado.estadoRadialInicioBCN +
+
                     "\nCasos particulares: " +
                         resultado.casosParticulares;
 
@@ -1380,6 +1429,252 @@ namespace P3
             using var escritor = XmlWriter.Create(ruta, ajustes);
 
             kml.Save(escritor);
+        }
+        // Referencia adoptada para estimar el radial magnético.
+        // Este positivo; oeste negativo.
+        // No se actualiza automáticamente según la fecha.
+        private const double referenciaMagneticaBCNAdoptada = 1.0;
+
+        private static void CalcularRadialInicioBCN(
+            ResultadoViraje24L resultado)
+        {
+            resultado.azimutVerdaderoBCN = double.NaN;
+            resultado.radialMagneticoBCNEstimado = double.NaN;
+            resultado.distanciaBCNMetros = double.NaN;
+
+            resultado.referenciaMagneticaBCN =
+                referenciaMagneticaBCNAdoptada;
+
+            if (!resultado.cambioHDGDetectado)
+            {
+                resultado.estadoRadialInicioBCN =
+                    "NO CALCULABLE: SIN INICIO DE GIRO";
+                return;
+            }
+
+            if (!double.IsFinite(resultado.latitud) ||
+                !double.IsFinite(resultado.longitud) ||
+                resultado.latitud < -90.0 ||
+                resultado.latitud > 90.0 ||
+                resultado.longitud < -180.0 ||
+                resultado.longitud > 180.0)
+            {
+                resultado.estadoRadialInicioBCN =
+                    "NO CALCULABLE: POSICION NO DISPONIBLE";
+                return;
+            }
+
+            // Desde BCN hacia el punto estimado de inicio del giro.
+            bool calculado = AzimutYDistanciaWGS84(
+                latitudVORRadial234,
+                longitudVORRadial234,
+                resultado.latitud,
+                resultado.longitud,
+                out double azimutVerdadero,
+                out double distanciaMetros);
+
+            if (!calculado)
+            {
+                resultado.estadoRadialInicioBCN =
+                    "NO CALCULABLE: CALCULO GEODESICO SIN CONVERGENCIA";
+                return;
+            }
+
+            resultado.distanciaBCNMetros = distanciaMetros;
+
+            // En el propio origen, el azimut no queda definido.
+            if (distanciaMetros < 1.0)
+            {
+                resultado.estadoRadialInicioBCN =
+                    "NO DEFINIDO: INICIO MUY PROXIMO AL VOR";
+                return;
+            }
+
+            if (!double.IsFinite(azimutVerdadero))
+            {
+                resultado.estadoRadialInicioBCN =
+                    "NO CALCULABLE: AZIMUT NO DISPONIBLE";
+                return;
+            }
+
+            resultado.azimutVerdaderoBCN = azimutVerdadero;
+
+            // Magnético = verdadero - referencia este adoptada.
+            resultado.radialMagneticoBCNEstimado =
+                NormalizarAngulo(
+                    azimutVerdadero -
+                    referenciaMagneticaBCNAdoptada);
+
+            resultado.estadoRadialInicioBCN =
+                "CALCULADO: RADIAL MAGNETICO ESTIMADO";
+        }
+
+        // Problema geodésico inverso sobre el elipsoide WGS84.
+        // Método de Vincenty: azimut inicial y distancia superficial.
+        // No utiliza ni la altitud QNH ni el heading del avión.
+        private static bool AzimutYDistanciaWGS84(
+            double latitudOrigen,
+            double longitudOrigen,
+            double latitudDestino,
+            double longitudDestino,
+            out double azimutInicial,
+            out double distanciaMetros)
+        {
+            azimutInicial = double.NaN;
+            distanciaMetros = double.NaN;
+
+            const double a = 6378137.0;
+            const double f = 1.0 / 298.257223563;
+
+            double b = a * (1.0 - f);
+            double radianes = Math.PI / 180.0;
+
+            double phi1 = latitudOrigen * radianes;
+            double phi2 = latitudDestino * radianes;
+
+            double diferenciaLongitudes =
+                DiferenciaAngular(
+                    longitudOrigen,
+                    longitudDestino) * radianes;
+
+            double u1 = Math.Atan((1.0 - f) * Math.Tan(phi1));
+            double u2 = Math.Atan((1.0 - f) * Math.Tan(phi2));
+
+            double sinU1 = Math.Sin(u1);
+            double cosU1 = Math.Cos(u1);
+
+            double sinU2 = Math.Sin(u2);
+            double cosU2 = Math.Cos(u2);
+
+            double lambda = diferenciaLongitudes;
+
+            double sinSigma = 0.0;
+            double cosSigma = 0.0;
+            double sigma = 0.0;
+            double cos2Alfa = 0.0;
+            double cos2SigmaM = 0.0;
+
+            bool convergido = false;
+
+            for (int iteracion = 0; iteracion < 100; iteracion++)
+            {
+                double sinLambda = Math.Sin(lambda);
+                double cosLambda = Math.Cos(lambda);
+
+                double termino1 = cosU2 * sinLambda;
+
+                double termino2 =
+                    cosU1 * sinU2 -
+                    sinU1 * cosU2 * cosLambda;
+
+                sinSigma = Math.Sqrt(
+                    termino1 * termino1 +
+                    termino2 * termino2);
+
+                cosSigma =
+                    sinU1 * sinU2 +
+                    cosU1 * cosU2 * cosLambda;
+
+                if (sinSigma < 1e-15)
+                {
+                    if (cosSigma > 0)
+                    {
+                        distanciaMetros = 0.0;
+                        return true;
+                    }
+
+                    return false;
+                }
+
+                sigma = Math.Atan2(sinSigma, cosSigma);
+
+                double sinAlfa =
+                    cosU1 * cosU2 * sinLambda / sinSigma;
+
+                cos2Alfa = Math.Max(
+                    0.0,
+                    1.0 - sinAlfa * sinAlfa);
+
+                cos2SigmaM = cos2Alfa > 1e-15
+                    ? cosSigma - 2.0 * sinU1 * sinU2 / cos2Alfa
+                    : 0.0;
+
+                double c = f / 16.0 * cos2Alfa *
+                    (4.0 + f * (4.0 - 3.0 * cos2Alfa));
+
+                double lambdaAnterior = lambda;
+
+                lambda = diferenciaLongitudes +
+                    (1.0 - c) * f * sinAlfa *
+                    (
+                        sigma +
+                        c * sinSigma *
+                        (
+                            cos2SigmaM +
+                            c * cosSigma *
+                            (-1.0 + 2.0 * cos2SigmaM * cos2SigmaM)
+                        )
+                    );
+
+                if (Math.Abs(lambda - lambdaAnterior) <= 1e-12)
+                {
+                    convergido = true;
+                    break;
+                }
+            }
+
+            if (!convergido)
+                return false;
+
+            double uCuadrado =
+                cos2Alfa * (a * a - b * b) / (b * b);
+
+            double coeficienteA =
+                1.0 +
+                uCuadrado / 16384.0 *
+                (
+                    4096.0 +
+                    uCuadrado *
+                    (-768.0 + uCuadrado * (320.0 - 175.0 * uCuadrado))
+                );
+
+            double coeficienteB =
+                uCuadrado / 1024.0 *
+                (
+                    256.0 +
+                    uCuadrado *
+                    (-128.0 + uCuadrado * (74.0 - 47.0 * uCuadrado))
+                );
+
+            double deltaSigma =
+                coeficienteB * sinSigma *
+                (
+                    cos2SigmaM +
+                    coeficienteB / 4.0 *
+                    (
+                        cosSigma *
+                        (-1.0 + 2.0 * cos2SigmaM * cos2SigmaM) -
+                        coeficienteB / 6.0 * cos2SigmaM *
+                        (-3.0 + 4.0 * sinSigma * sinSigma) *
+                        (-3.0 + 4.0 * cos2SigmaM * cos2SigmaM)
+                    )
+                );
+
+            distanciaMetros =
+                b * coeficienteA * (sigma - deltaSigma);
+
+            double azimutRadianes = Math.Atan2(
+                cosU2 * Math.Sin(lambda),
+
+                cosU1 * sinU2 -
+                sinU1 * cosU2 * Math.Cos(lambda));
+
+            azimutInicial = NormalizarAngulo(
+                azimutRadianes / radianes);
+
+            return double.IsFinite(distanciaMetros) &&
+                   distanciaMetros >= 0 &&
+                   double.IsFinite(azimutInicial);
         }
     }
 }

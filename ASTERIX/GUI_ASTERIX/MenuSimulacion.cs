@@ -5554,5 +5554,128 @@ namespace GUI_ASTERIX
 
             gMapControl1.Refresh();
         }
+
+        private GMapOverlay? capaZonasTHR;
+
+        private void MostrarPoligonosTHR(List<ZonaTHR> zonas)
+        {
+            if (capaZonasTHR == null)
+            {
+                capaZonasTHR = new GMapOverlay("zonasTHR");
+                gMapControl1.Overlays.Add(capaZonasTHR);
+            }
+
+            foreach (var poligono in capaZonasTHR.Polygons)
+            {
+                poligono.Stroke?.Dispose();
+                poligono.Fill?.Dispose();
+            }
+
+            foreach (var marcador in capaZonasTHR.Markers)
+            {
+                marcador.Dispose();
+            }
+
+            capaZonasTHR.Polygons.Clear();
+            capaZonasTHR.Markers.Clear();
+
+            capaZonasTHR.IsVisibile = true;
+            gMapControl1.PolygonsEnabled = true;
+
+            var puntosEncuadre = new List<PointLatLng>();
+
+            foreach (var zona in zonas)
+            {
+                bool es24L = zona.pistaDespegue == "24L";
+
+                Color color = es24L
+                    ? Color.DodgerBlue
+                    : Color.DarkOrange;
+
+                var puntos = zona.vertices
+                    .Select(v => new PointLatLng(
+                        v.latitud,
+                        v.longitud))
+                    .ToList();
+
+                var poligono = new GMapPolygon(
+                    puntos,
+                    "Filtro THR DEP " + zona.pistaDespegue)
+                {
+                    Stroke = new Pen(color, 2.0f),
+                    Fill = new SolidBrush(
+                        Color.FromArgb(45, color))
+                };
+
+                capaZonasTHR.Polygons.Add(poligono);
+                puntosEncuadre.AddRange(puntos);
+
+                var marcadorCentro = new GMarkerGoogle(
+                    new PointLatLng(
+                        zona.centroLatitud,
+                        zona.centroLongitud),
+                    es24L
+                        ? GMarkerGoogleType.blue
+                        : GMarkerGoogleType.orange)
+                {
+                    ToolTipText =
+                        "Despegues por " + zona.pistaDespegue +
+                        "\nZona: THR " + zona.umbralSobrevolado +
+                        "\nFiltro inicial: " +
+                        zona.longitudMetros.ToString("0") + " x " +
+                        zona.anchuraMetros.ToString("0") + " m",
+
+                    ToolTipMode = MarkerTooltipMode.OnMouseOver
+                };
+
+                capaZonasTHR.Markers.Add(marcadorCentro);
+
+                for (int i = 0; i < puntos.Count; i++)
+                {
+                    var marcadorVertice = new GMarkerGoogle(
+                        puntos[i],
+                        es24L
+                            ? GMarkerGoogleType.blue_small
+                            : GMarkerGoogleType.yellow_small)
+                    {
+                        ToolTipText =
+                            "DEP " + zona.pistaDespegue +
+                            "\nVertice " + (i + 1) +
+                            "\nLatitud: " +
+                            zona.vertices[i].latitud.ToString("F8") +
+                            "\nLongitud: " +
+                            zona.vertices[i].longitud.ToString("F8"),
+
+                        ToolTipMode = MarkerTooltipMode.OnMouseOver
+                    };
+
+                    capaZonasTHR.Markers.Add(marcadorVertice);
+                }
+            }
+
+            if (puntosEncuadre.Count > 0)
+            {
+                const double margen = 0.002;
+
+                var encuadre = RectLatLng.FromLTRB(
+                    puntosEncuadre.Min(p => p.Lng) - margen,
+                    puntosEncuadre.Max(p => p.Lat) + margen,
+                    puntosEncuadre.Max(p => p.Lng) + margen,
+                    puntosEncuadre.Min(p => p.Lat) - margen);
+
+                gMapControl1.SetZoomToFitRect(encuadre);
+            }
+
+            gMapControl1.Refresh();
+        }
+
+        private void estToolStripMenuItem_Click(object sender, EventArgs e)
+        {
+            ControladorTHR.AnalizarYExportar(
+                this,
+                avionesP3,
+                ListaMensajes.Count > 0,
+                MostrarPoligonosTHR);
+        }
     }
 }

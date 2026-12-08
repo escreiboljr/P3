@@ -51,6 +51,7 @@
             exportarResultadosToolStripMenuItem = new ToolStripMenuItem();
             resultadosGeneralesToolStripMenuItem = new ToolStripMenuItem();
             analisisNADPToolStripMenuItem = new ToolStripMenuItem();
+            virajes24LToolStripMenuItem = new ToolStripMenuItem();
             timerSimulacion = new System.Windows.Forms.Timer(components);
             trackBarVelSimulacion = new TrackBar();
             dataGridAviones = new DataGridView();
@@ -86,7 +87,7 @@
             labelHeatmap0 = new Label();
             pictureBoxEscalaHeatmap = new PictureBox();
             labelDensTraf = new Label();
-            virajes24LToolStripMenuItem = new ToolStripMenuItem();
+            estToolStripMenuItem = new ToolStripMenuItem();
             menuStrip1.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)trackBarVelSimulacion).BeginInit();
             ((System.ComponentModel.ISupportInitialize)dataGridAviones).BeginInit();
@@ -250,7 +251,7 @@
             // 
             // exportarResultadosToolStripMenuItem
             // 
-            exportarResultadosToolStripMenuItem.DropDownItems.AddRange(new ToolStripItem[] { resultadosGeneralesToolStripMenuItem, analisisNADPToolStripMenuItem, virajes24LToolStripMenuItem });
+            exportarResultadosToolStripMenuItem.DropDownItems.AddRange(new ToolStripItem[] { resultadosGeneralesToolStripMenuItem, analisisNADPToolStripMenuItem, virajes24LToolStripMenuItem, estToolStripMenuItem });
             exportarResultadosToolStripMenuItem.Name = "exportarResultadosToolStripMenuItem";
             exportarResultadosToolStripMenuItem.Size = new Size(224, 26);
             exportarResultadosToolStripMenuItem.Text = "Exportar resultados ";
@@ -268,6 +269,13 @@
             analisisNADPToolStripMenuItem.Size = new Size(229, 26);
             analisisNADPToolStripMenuItem.Text = "Analisis NADP";
             analisisNADPToolStripMenuItem.Click += analisisNADPToolStripMenuItem_Click;
+            // 
+            // virajes24LToolStripMenuItem
+            // 
+            virajes24LToolStripMenuItem.Name = "virajes24LToolStripMenuItem";
+            virajes24LToolStripMenuItem.Size = new Size(229, 26);
+            virajes24LToolStripMenuItem.Text = "Virajes 24L";
+            virajes24LToolStripMenuItem.Click += virajes24LToolStripMenuItem_Click;
             // 
             // timerSimulacion
             // 
@@ -683,12 +691,12 @@
             labelDensTraf.TabIndex = 0;
             labelDensTraf.Text = "Densidad de trafico";
             // 
-            // virajes24LToolStripMenuItem
+            // estToolStripMenuItem
             // 
-            virajes24LToolStripMenuItem.Name = "virajes24LToolStripMenuItem";
-            virajes24LToolStripMenuItem.Size = new Size(229, 26);
-            virajes24LToolStripMenuItem.Text = "Virajes 24L";
-            virajes24LToolStripMenuItem.Click += virajes24LToolStripMenuItem_Click;
+            estToolStripMenuItem.Name = "estToolStripMenuItem";
+            estToolStripMenuItem.Size = new Size(229, 26);
+            estToolStripMenuItem.Text = "Estudio THR";
+            estToolStripMenuItem.Click += estToolStripMenuItem_Click;
             // 
             // MenuSimulacion
             // 
@@ -808,5 +816,6 @@
         private ToolStripMenuItem resultadosGeneralesToolStripMenuItem;
         private ToolStripMenuItem analisisNADPToolStripMenuItem;
         private ToolStripMenuItem virajes24LToolStripMenuItem;
+        private ToolStripMenuItem estToolStripMenuItem;
     }
 }
