@@ -1113,6 +1113,8 @@ namespace GUI_ASTERIX
                 mensajesVisiblesP3.Clear();
                 LimpiarCachesCargaP3();
                 avionesP3.Clear();
+                coberturaHorizontalTMAP3.Clear();
+                coberturaOperativaTMAP3.Clear();
                 LimpiarEstudioVirajes24L();
                 tiemposSalidaP3.Clear();
                 motivosSalidaP3.Clear();
@@ -3284,6 +3286,8 @@ namespace GUI_ASTERIX
         {
             LimpiarCachesCargaP3();
             avionesP3.Clear();
+            coberturaHorizontalTMAP3.Clear();
+            coberturaOperativaTMAP3.Clear();
             LimpiarEstudioVirajes24L();
             tiemposSalidaP3.Clear();
             motivosSalidaP3.Clear();
@@ -3948,6 +3952,14 @@ namespace GUI_ASTERIX
             comparaciones = 0;
             separacionFinal = double.NaN;
 
+            var coberturaHorizontal = new CoberturaSeparacionP3();
+
+            if (avion != null)
+            {
+                coberturaHorizontalTMAP3[avion] =
+                    coberturaHorizontal;
+            }
+
             if (avion == null || avion.avionPrecedente == null)
                 return double.NaN;
 
@@ -4059,6 +4071,12 @@ namespace GUI_ASTERIX
 
                 double separacion =
                     Math.Sqrt(dx * dx + dy * dy) / 1852.0;
+
+                if (double.IsFinite(separacion))
+                {
+                    coberturaHorizontal.Registrar(
+                        datos.TimeOfDay);
+                }
 
                 comparaciones++;
 
@@ -4313,33 +4331,21 @@ namespace GUI_ASTERIX
             if (datos == null || plan == null)
                 return false;
 
-            // Comprobar que el avión ya ha despegado
+            // No declarar la salida antes del despegue.
             if (!double.IsFinite(datos.TimeOfDay) ||
                 !double.IsFinite(plan.atot) ||
                 datos.TimeOfDay < plan.atot)
+            {
                 return false;
+            }
 
-            // Salida por límites geográficos
+            // Finalizar por salida de la zona geográfica.
             if (FueraZonaGeograficaP3(datos))
                 return true;
 
-            // Salida por superar la altitud máxima
-            if (!SuperaAltitudMaximaP3(datos))
-                return false;
-
-            // Comprobar la posición respecto al DER
-            double distanciaDER =
-                CalcularDistanciaDesdeDERP3(
-                    datos,
-                    plan.pistaDespegue);
-
-            if (!double.IsFinite(distanciaDER))
-                return false;
-
-            if (distanciaDER < 0.5)
-                return false;
-
-            return true;
+            // Finalizar por superar 6000 ft,
+            // independientemente de la posición respecto al DER.
+            return SuperaAltitudMaximaP3(datos);
         }
 
         private string ComprobarEstadoSeparacionP3(
@@ -4658,6 +4664,19 @@ namespace GUI_ASTERIX
 
             avion.muestrasAltitudTMA = 0;
 
+            avion.tiempoPrimeraPerdidaRadarTMA = double.NaN;
+            avion.distanciaPrimeraPerdidaRadarTMA = double.NaN;
+            avion.diferenciaAltitudPrimeraPerdidaRadarTMA = double.NaN;
+
+            avion.tiempoPrimeraPerdidaEstelaTMA = double.NaN;
+            avion.distanciaPrimeraPerdidaEstelaTMA = double.NaN;
+            avion.diferenciaAltitudPrimeraPerdidaEstelaTMA = double.NaN;
+
+            var coberturaOperativa = new CoberturaSeparacionP3();
+
+            coberturaOperativaTMAP3[avion] =
+                coberturaOperativa;
+
             if (avion.planVuelo == null ||
                 avion.avionPrecedente?.planVuelo == null)
                 return;
@@ -4686,10 +4705,10 @@ namespace GUI_ASTERIX
                 return;
             }
 
-            bool altitudSeguidor = ObtenerAltitudInterpoladaP3(
+            bool altitudSeguidor = ObtenerAltitudPresionInterpoladaP3(
                 avion, tiempoTWR, out double hSeguidor);
 
-            bool altitudPrecedente = ObtenerAltitudInterpoladaP3(
+            bool altitudPrecedente = ObtenerAltitudPresionInterpoladaP3(
                 precedente, tiempoTWR, out double hPrecedente);
 
             if (altitudSeguidor && altitudPrecedente)
@@ -4710,22 +4729,68 @@ namespace GUI_ASTERIX
                         separacionVerticalInsuficiente;
                 }
 
-                // Estela TWR: distancia y/o tiempo según tabla
-                bool distanciaDisponible =
-                    avion.incumplimientoEstelaTWR.HasValue;
+                // Estela TWR: distinguir entre criterio no aplicable
+                // y criterio aplicable cuyo resultado no está disponible.
+                bool aplicaDistancia =
+                    double.IsFinite(avion.minimaEstelaTWR);
 
-                bool tiempoDisponible =
-                    avion.incumplimientoTiempoEstelaTWR.HasValue;
+                bool aplicaTiempo =
+                    double.IsFinite(avion.tiempoMinimoEstelaTWR);
 
-                if (distanciaDisponible || tiempoDisponible)
+                bool? incumpleEstelaTotal = null;
+
+                avion.perdidaEstelaTWR = null;
+
+                if (aplicaDistancia || aplicaTiempo)
                 {
-                    bool incumpleEstela =
-                        avion.incumplimientoEstelaTWR == true ||
+                    bool incumpleDistancia =
+                        aplicaDistancia &&
+                        avion.incumplimientoEstelaTWR == true;
+
+                    bool incumpleTiempo =
+                        aplicaTiempo &&
                         avion.incumplimientoTiempoEstelaTWR == true;
 
-                    avion.perdidaEstelaTWR =
-                        incumpleEstela &&
-                        separacionVerticalInsuficiente;
+                    if (incumpleDistancia || incumpleTiempo)
+                    {
+                        // Basta un incumplimiento conocido para confirmar
+                        // el incumplimiento horizontal por estela.
+                        incumpleEstelaTotal = true;
+                    }
+                    else
+                    {
+                        bool distanciaResuelta =
+                            !aplicaDistancia ||
+                            avion.incumplimientoEstelaTWR == false;
+
+                        bool tiempoResuelto =
+                            !aplicaTiempo ||
+                            avion.incumplimientoTiempoEstelaTWR == false;
+
+                        if (distanciaResuelta && tiempoResuelto)
+                        {
+                            // Todos los criterios aplicables se han evaluado
+                            // y ninguno incumple.
+                            incumpleEstelaTotal = false;
+                        }
+
+                        // Si queda algún criterio aplicable sin evaluar,
+                        // conservar null.
+                    }
+
+                    // Este bloque está dentro del if donde ambas altitudes
+                    // están disponibles y la diferencia vertical es conocida.
+                    if (!separacionVerticalInsuficiente)
+                    {
+                        // Con separación vertical suficiente no se produce
+                        // la pérdida operativa definida para el estudio.
+                        avion.perdidaEstelaTWR = false;
+                    }
+                    else
+                    {
+                        // Puede ser true, false o null.
+                        avion.perdidaEstelaTWR = incumpleEstelaTotal;
+                    }
                 }
             }
 
@@ -4812,13 +4877,16 @@ namespace GUI_ASTERIX
                     continue;
 
                 // Altitud del precedente en el mismo instante
-                if (!ObtenerAltitudInterpoladaP3(
+                if (!ObtenerAltitudPresionInterpoladaP3(
                     precedente,
                     tiempo,
                     out double hp))
                     continue;
 
-                double hs = ObtenerAltitudTrabajoP3(datos);
+                double hs = ObtenerAltitudPresionSeparacionP3(datos);
+
+                if (!double.IsFinite(hs))
+                    continue;
 
                 double diferenciaAltitud = Math.Abs(hs - hp);
 
@@ -4829,23 +4897,57 @@ namespace GUI_ASTERIX
                 double distancia =
                     Math.Sqrt(dx * dx + dy * dy) / 1852.0;
 
+                if (double.IsFinite(distancia) &&
+                    double.IsFinite(diferenciaAltitud))
+                {
+                    coberturaOperativa.Registrar(tiempo);
+                }
+
                 avion.muestrasAltitudTMA++;
 
                 bool verticalInsuficiente =
                     diferenciaAltitud < 1000.0;
 
-                // Incumplimiento operativo radar
+                // Pérdida operativa radar:
+                // distancia horizontal < 3 NM y diferencia vertical < 1000 ft.
                 if (distancia < 3.0 && verticalInsuficiente)
-                    perdidaRadar = true;
-
-                // Incumplimiento operativo por estela
-                if (double.IsFinite(avion.minimaEstelaTMA))
                 {
-                    if (distancia < avion.minimaEstelaTMA &&
-                        verticalInsuficiente)
+                    // Las detecciones se recorren ordenadas por tiempo.
+                    // Guardar únicamente la primera pérdida observada.
+                    if (!perdidaRadar)
                     {
-                        perdidaEstela = true;
+                        avion.tiempoPrimeraPerdidaRadarTMA =
+                            tiempo;
+
+                        avion.distanciaPrimeraPerdidaRadarTMA =
+                            distancia;
+
+                        avion.diferenciaAltitudPrimeraPerdidaRadarTMA =
+                            diferenciaAltitud;
                     }
+
+                    perdidaRadar = true;
+                }
+
+                // Pérdida operativa por estela:
+                // mínimo horizontal aplicable y diferencia vertical < 1000 ft.
+                if (double.IsFinite(avion.minimaEstelaTMA) &&
+                    distancia < avion.minimaEstelaTMA &&
+                    verticalInsuficiente)
+                {
+                    if (!perdidaEstela)
+                    {
+                        avion.tiempoPrimeraPerdidaEstelaTMA =
+                            tiempo;
+
+                        avion.distanciaPrimeraPerdidaEstelaTMA =
+                            distancia;
+
+                        avion.diferenciaAltitudPrimeraPerdidaEstelaTMA =
+                            diferenciaAltitud;
+                    }
+
+                    perdidaEstela = true;
                 }
             }
 
@@ -4935,13 +5037,13 @@ namespace GUI_ASTERIX
                             double.IsFinite(tiempoTMA))
                         {
                             bool altitudSeguidor =
-                                ObtenerAltitudInterpoladaP3(
+                                ObtenerAltitudPresionInterpoladaP3(
                                     avion,
                                     tiempoTMA,
                                     out double hSeguidor);
 
                             bool altitudPrecedente =
-                                ObtenerAltitudInterpoladaP3(
+                                ObtenerAltitudPresionInterpoladaP3(
                                     avion.avionPrecedente,
                                     tiempoTMA,
                                     out double hPrecedente);
@@ -5246,7 +5348,39 @@ namespace GUI_ASTERIX
                         // Añadir el resultado total al CSV
                         fila["Inc Estela TWR total"] =
                             ExportarResultadosP3.Indicador(incumpleEstelaTotal);
+                        AgregarCoberturaSeparacionesCSV_P3(
+                            fila, avion);
 
+                        fila["Hora primera perdida operativa Radar TMA"] =
+                            ExportarResultadosP3.Hora(
+                                avion.tiempoPrimeraPerdidaRadarTMA);
+
+                        fila["Distancia primera perdida operativa Radar TMA NM"] =
+                            ExportarResultadosP3.Numero(
+                                avion.distanciaPrimeraPerdidaRadarTMA,
+                                6);
+
+                        fila["Diferencia altitud primera perdida operativa Radar TMA ft"] =
+                            ExportarResultadosP3.Numero(
+                                avion.diferenciaAltitudPrimeraPerdidaRadarTMA,
+                                6);
+
+                        fila["Hora primera perdida operativa Estela TMA"] =
+                            ExportarResultadosP3.Hora(
+                                avion.tiempoPrimeraPerdidaEstelaTMA);
+
+                        fila["Distancia primera perdida operativa Estela TMA NM"] =
+                            ExportarResultadosP3.Numero(
+                                avion.distanciaPrimeraPerdidaEstelaTMA,
+                                6);
+
+                        fila["Diferencia altitud primera perdida operativa Estela TMA ft"] =
+                            ExportarResultadosP3.Numero(
+                                avion.diferenciaAltitudPrimeraPerdidaEstelaTMA,
+                                6);
+                        
+                        fila["Referencia diferencias verticales"] =
+                            "ALTITUD DE PRESION: 1013,25 hPa";
 
                         filas.Add(fila);
                     }

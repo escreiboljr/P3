@@ -51,6 +51,26 @@ namespace Simulacion
         public bool? perdidaEstelaTWR { get; set; } = null;
         public bool? perdidaEstelaTMA { get; set; } = null;
         public int muestrasAltitudTMA { get; set; } = 0;
+        
+        // Primera pérdida operativa radar observada en TMA.
+        public double tiempoPrimeraPerdidaRadarTMA { get; set; } =
+            double.NaN;
+
+        public double distanciaPrimeraPerdidaRadarTMA { get; set; } =
+            double.NaN;
+
+        public double diferenciaAltitudPrimeraPerdidaRadarTMA { get; set; } =
+            double.NaN;
+
+        // Primera pérdida operativa por estela observada en TMA.
+        public double tiempoPrimeraPerdidaEstelaTMA { get; set; } =
+            double.NaN;
+
+        public double distanciaPrimeraPerdidaEstelaTMA { get; set; } =
+            double.NaN;
+
+        public double diferenciaAltitudPrimeraPerdidaEstelaTMA { get; set; } =
+            double.NaN;
 
         public AvionSimulacion()
         {

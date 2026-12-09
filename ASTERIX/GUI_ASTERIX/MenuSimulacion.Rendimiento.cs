@@ -1,10 +1,11 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using Archivos;
+﻿using Archivos;
 using DatosDecod;
 using MultiCAT6.Utils;
+using P3;
 using Simulacion;
+using System;
+using System.Collections.Generic;
+using System.Linq;
 
 namespace GUI_ASTERIX
 {
@@ -13,7 +14,7 @@ namespace GUI_ASTERIX
         // Mantiene el límite de las funciones de interpolación
         // que actualmente aparecen en MenuSimulacion.cs de GitHub.
         // Es independiente del límite del analizador NADP.
-        private const double huecoInterpolacionCargaP3 = 12.0;
+        private const double huecoInterpolacionCargaP3 = 12.5;
         private const double toleranciaTiempoCargaP3 = 0.001;
 
         private readonly Dictionary<
@@ -36,6 +37,11 @@ namespace GUI_ASTERIX
             public double[] tiemposAltitud = Array.Empty<double>();
             public double[] altitudes = Array.Empty<double>();
             public double[] ivv = Array.Empty<double>();
+            public double[] tiemposAltitudPresion =
+                Array.Empty<double>();
+
+            public double[] altitudesPresion =
+                Array.Empty<double>();
         }
 
         private static GeoUtils CrearProyeccionCargaP3()
@@ -150,6 +156,9 @@ namespace GUI_ASTERIX
             var altitudes = new List<double>();
             var velocidadesVerticales = new List<double>();
 
+            var tiemposAltitudPresion = new List<double>();
+            var altitudesPresion = new List<double>();
+
             foreach (var d in detecciones)
             {
                 if (d.FL == null ||
@@ -158,17 +167,28 @@ namespace GUI_ASTERIX
                     continue;
                 }
 
-                double altura = ObtenerAltitudTrabajoP3(d);
-
-                if (!double.IsFinite(altura))
-                    continue;
-
                 int stat = d.CommACAScapability.STAT;
 
                 if (stat != 0 && stat != 2)
                     continue;
 
                 if (HaSalidoDeTMAP3(d, avion.planVuelo))
+                    continue;
+
+                // Referencia uniforme para diferencias verticales.
+                double alturaPresion =
+                    ObtenerAltitudPresionSeparacionP3(d);
+
+                if (double.IsFinite(alturaPresion))
+                {
+                    tiemposAltitudPresion.Add(d.TimeOfDay);
+                    altitudesPresion.Add(alturaPresion);
+                }
+
+                // Conservar la altitud de trabajo para los usos existentes.
+                double altura = ObtenerAltitudTrabajoP3(d);
+
+                if (!double.IsFinite(altura))
                     continue;
 
                 tiemposAltitud.Add(d.TimeOfDay);
@@ -181,6 +201,12 @@ namespace GUI_ASTERIX
             resultado.tiemposAltitud = tiemposAltitud.ToArray();
             resultado.altitudes = altitudes.ToArray();
             resultado.ivv = velocidadesVerticales.ToArray();
+
+            resultado.tiemposAltitudPresion =
+                tiemposAltitudPresion.ToArray();
+
+            resultado.altitudesPresion =
+                altitudesPresion.ToArray();
 
             datosPreparadosCargaP3[avion] = resultado;
 
@@ -323,9 +349,9 @@ namespace GUI_ASTERIX
         }
 
         private bool ObtenerAltitudInterpoladaP3(
-            AvionSimulacion avion,
-            double tiempo,
-            out double altitud)
+    AvionSimulacion avion,
+    double tiempo,
+    out double altitud)
         {
             altitud = double.NaN;
 
@@ -337,38 +363,82 @@ namespace GUI_ASTERIX
             if (!BuscarPuntoOTramoCargaP3(
                 datos.tiemposAltitud,
                 tiempo,
-                out int i,
+                out int indice,
                 out bool exacta))
             {
                 return false;
             }
 
+            // Si hay una muestra original en ese instante,
+            // conservar su altura.
             if (exacta)
             {
-                altitud = datos.altitudes[i];
+                double alturaOriginal = datos.altitudes[indice];
+
+                if (!double.IsFinite(alturaOriginal) ||
+                    alturaOriginal < 0)
+                {
+                    return false;
+                }
+
+                altitud = alturaOriginal;
                 return true;
             }
 
-            double t1 = datos.tiemposAltitud[i - 1];
-            double t2 = datos.tiemposAltitud[i];
-
-            double h1 = datos.altitudes[i - 1];
-            double h2 = datos.altitudes[i];
-
-            double ivv = datos.ivv[i - 1];
-
-            // Mantener la fórmula actual con IVV.
-            if (double.IsFinite(ivv))
+            if (indice <= 0 ||
+                indice >= datos.tiemposAltitud.Length)
             {
-                altitud = h1 + (ivv / 60.0) * (tiempo - t1);
-            }
-            else
-            {
-                double factor = (tiempo - t1) / (t2 - t1);
-                altitud = h1 + factor * (h2 - h1);
+                return false;
             }
 
-            return double.IsFinite(altitud) && altitud >= 0;
+            double tiempoAnterior =
+                datos.tiemposAltitud[indice - 1];
+
+            double tiempoPosterior =
+                datos.tiemposAltitud[indice];
+
+            double alturaAnterior =
+                datos.altitudes[indice - 1];
+
+            double alturaPosterior =
+                datos.altitudes[indice];
+
+            double intervalo =
+                tiempoPosterior - tiempoAnterior;
+
+            if (!double.IsFinite(intervalo) ||
+                intervalo <= 0 ||
+                intervalo > huecoInterpolacionCargaP3 ||
+                !double.IsFinite(alturaAnterior) ||
+                !double.IsFinite(alturaPosterior) ||
+                alturaAnterior < 0 ||
+                alturaPosterior < 0)
+            {
+                return false;
+            }
+
+            // Interpolar únicamente entre las dos muestras.
+            if (tiempo < tiempoAnterior ||
+                tiempo > tiempoPosterior)
+            {
+                return false;
+            }
+
+            double fraccion =
+                (tiempo - tiempoAnterior) / intervalo;
+
+            double alturaInterpolada =
+                alturaAnterior +
+                fraccion * (alturaPosterior - alturaAnterior);
+
+            if (!double.IsFinite(alturaInterpolada) ||
+                alturaInterpolada < 0)
+            {
+                return false;
+            }
+
+            altitud = alturaInterpolada;
+            return true;
         }
 
         private List<MuestraTrayectoriaP3> GenerarTrayectoriaP3(
@@ -665,6 +735,203 @@ namespace GUI_ASTERIX
             }
 
             return izquierda;
+        }
+
+        private const double limiteHuecoCoberturaP3 = 12.5;
+
+        private sealed class CoberturaSeparacionP3
+        {
+            public int muestras { get; private set; }
+
+            public double primerTiempo { get; private set; } =
+                double.NaN;
+
+            public double ultimoTiempo { get; private set; } =
+                double.NaN;
+
+            public double huecoMaximo { get; private set; } =
+                double.NaN;
+
+            public int huecosExcesivos { get; private set; }
+
+            public double duracion =>
+                muestras >= 2
+                    ? ultimoTiempo - primerTiempo
+                    : double.NaN;
+
+            public string estado
+            {
+                get
+                {
+                    if (muestras == 0)
+                        return "SIN COMPARACIONES";
+
+                    if (muestras == 1)
+                        return "UNA SOLA COMPARACION";
+
+                    if (huecosExcesivos > 0)
+                        return "DATOS INTERMITENTES";
+
+                    return "SIN HUECOS EXCESIVOS EN TRAMO OBSERVADO";
+                }
+            }
+
+            public void Registrar(double tiempo)
+            {
+                if (!double.IsFinite(tiempo))
+                    return;
+
+                if (muestras == 0)
+                {
+                    primerTiempo = tiempo;
+                    ultimoTiempo = tiempo;
+                    muestras = 1;
+                    return;
+                }
+
+                // Los métodos recorren las detecciones ordenadas.
+                // No contar dos veces el mismo instante.
+                if (tiempo <= ultimoTiempo)
+                    return;
+
+                double intervalo = tiempo - ultimoTiempo;
+
+                huecoMaximo = double.IsFinite(huecoMaximo)
+                    ? Math.Max(huecoMaximo, intervalo)
+                    : intervalo;
+
+                if (intervalo > limiteHuecoCoberturaP3)
+                    huecosExcesivos++;
+
+                ultimoTiempo = tiempo;
+                muestras++;
+            }
+        }
+
+        private readonly Dictionary<AvionSimulacion, CoberturaSeparacionP3>
+            coberturaHorizontalTMAP3 =
+                new Dictionary<AvionSimulacion, CoberturaSeparacionP3>();
+
+        private readonly Dictionary<AvionSimulacion, CoberturaSeparacionP3>
+            coberturaOperativaTMAP3 =
+                new Dictionary<AvionSimulacion, CoberturaSeparacionP3>();
+
+        private void AgregarCoberturaSeparacionesCSV_P3(
+            Dictionary<string, string> fila,
+            AvionSimulacion avion)
+        {
+            coberturaHorizontalTMAP3.TryGetValue(
+                avion, out var horizontal);
+
+            coberturaOperativaTMAP3.TryGetValue(
+                avion, out var operativa);
+
+            AgregarCoberturaCSV_P3(
+                fila, "Horizontal TMA", horizontal);
+
+            AgregarCoberturaCSV_P3(
+                fila, "Operativa TMA", operativa);
+        }
+
+        private static void AgregarCoberturaCSV_P3(
+            Dictionary<string, string> fila,
+            string prefijo,
+            CoberturaSeparacionP3? cobertura)
+        {
+            cobertura ??= new CoberturaSeparacionP3();
+
+            fila[prefijo + " instantes comparados"] =
+                cobertura.muestras.ToString(
+                    System.Globalization.CultureInfo.InvariantCulture);
+
+            fila[prefijo + " primera comparacion"] =
+                ExportarResultadosP3.Hora(
+                    cobertura.primerTiempo);
+
+            fila[prefijo + " ultima comparacion"] =
+                ExportarResultadosP3.Hora(
+                    cobertura.ultimoTiempo);
+
+            fila[prefijo + " duracion observada s"] =
+                ExportarResultadosP3.Numero(
+                    cobertura.duracion);
+
+            fila[prefijo + " hueco maximo s"] =
+                ExportarResultadosP3.Numero(
+                    cobertura.huecoMaximo);
+
+            fila[prefijo + " huecos superiores a 12,5 s"] =
+                cobertura.huecosExcesivos.ToString(
+                    System.Globalization.CultureInfo.InvariantCulture);
+
+            fila[prefijo + " estado cobertura"] =
+                cobertura.estado;
+        }
+        private static double ObtenerAltitudPresionSeparacionP3(
+    TiraDatosDecod048 datos)
+        {
+            if (datos == null ||
+                datos.FL == null ||
+                datos.FL.V != 0 ||
+                !double.IsFinite(datos.FL.FL) ||
+                !double.IsFinite(datos.altitudPresionFt))
+            {
+                return double.NaN;
+            }
+
+            return datos.altitudPresionFt;
+        }
+        private bool ObtenerAltitudPresionInterpoladaP3(
+    AvionSimulacion avion,
+    double tiempo,
+    out double altitud)
+        {
+            altitud = double.NaN;
+
+            if (avion == null || !double.IsFinite(tiempo))
+                return false;
+
+            var datos = ObtenerDatosPreparadosCargaP3(avion);
+
+            if (!BuscarPuntoOTramoCargaP3(
+                datos.tiemposAltitudPresion,
+                tiempo,
+                out int i,
+                out bool exacta))
+            {
+                return false;
+            }
+
+            if (exacta)
+            {
+                altitud = datos.altitudesPresion[i];
+
+                return double.IsFinite(altitud);
+            }
+
+            double t1 = datos.tiemposAltitudPresion[i - 1];
+            double t2 = datos.tiemposAltitudPresion[i];
+
+            double h1 = datos.altitudesPresion[i - 1];
+            double h2 = datos.altitudesPresion[i];
+
+            double intervalo = t2 - t1;
+
+            if (!double.IsFinite(h1) ||
+                !double.IsFinite(h2) ||
+                intervalo <= 0 ||
+                intervalo > huecoInterpolacionCargaP3 ||
+                tiempo < t1 ||
+                tiempo > t2)
+            {
+                return false;
+            }
+
+            double factor = (tiempo - t1) / intervalo;
+
+            altitud = h1 + factor * (h2 - h1);
+
+            return double.IsFinite(altitud);
         }
     }
 }

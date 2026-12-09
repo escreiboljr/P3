@@ -49,6 +49,7 @@ namespace P3
                 case "J":
                 case "SUPER":
                 case "SUPERPESADA":
+                case "SUPER PESADA":
                     return "J";
 
                 case "H":

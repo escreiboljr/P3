@@ -119,7 +119,8 @@ namespace P3
         private const double velocidadAngularMaxima = 6.0;
 
         // Criterios para la columna "Casos particulares".
-        private const double headingInicialEsperado = 240.0;
+        private const double headingInicialEsperado =
+            rumboPistaMagnetico;
         private const double toleranciaHeadingInicial = 2.0;
 
         private const double desfaseMaximoRAConcluyente = 12.5;
@@ -386,26 +387,40 @@ namespace P3
         }
 
         private static string ObtenerCasosParticulares(
-            ResultadoViraje24L resultado)
+    ResultadoViraje24L resultado)
         {
             var avisos = new List<string>();
 
-            // 1. Heading inicial esperado: 240 +/- 2 grados.
+            // Comparar con la misma referencia de pista
+            // que utiliza el detector.
             if (!double.IsFinite(resultado.hdgReferencia))
             {
                 avisos.Add(
                     "FALTAN DATOS: HDG INICIAL NO DISPONIBLE");
             }
-            else if (Math.Abs(DiferenciaAngular(
-                headingInicialEsperado,
-                resultado.hdgReferencia)) > toleranciaHeadingInicial)
+            else
             {
-                avisos.Add(
-                    "FALTAN DATOS: HDG INICIAL FUERA DE 240 +/- 2 GRADOS");
+                double diferencia = DiferenciaAngular(
+                    headingInicialEsperado,
+                    resultado.hdgReferencia);
+
+                if (Math.Abs(diferencia) > toleranciaHeadingInicial)
+                {
+                    avisos.Add(
+                        "REVISAR HDG INICIAL: FUERA DE " +
+                        headingInicialEsperado.ToString(
+                            "0.###",
+                            CultureInfo.InvariantCulture) +
+                        " +/- " +
+                        toleranciaHeadingInicial.ToString(
+                            "0.###",
+                            CultureInfo.InvariantCulture) +
+                        " GRADOS");
+                }
             }
 
-            // 2. Sin inclinación compatible y suficientemente próxima.
-            // Se conserva el RA original para poder revisarlo.
+            // Alabeo compatible y suficientemente próximo
+            // al instante de detección.
             if (resultado.alabeoCompatible != true ||
                 !double.IsFinite(resultado.raApoyo) ||
                 !double.IsFinite(resultado.desfaseRA) ||
@@ -415,7 +430,7 @@ namespace P3
                 avisos.Add("FALTAN DATOS DE INCLINACION");
             }
 
-            // 3. Intervalo amplio o inicio no acotado por huecos.
+            // Precisión temporal del inicio.
             bool inicioNoAcotadoPorHuecos =
                 resultado.estado.IndexOf(
                     "HUECOS",
@@ -430,7 +445,7 @@ namespace P3
                 avisos.Add("DATOS INTERMITENTES");
             }
 
-            // 4. Altitud estimada no disponible.
+            // Disponibilidad de altitud.
             if (!double.IsFinite(resultado.altitudEstimada))
             {
                 avisos.Add("ALTURA NO CONCLUYENTE");

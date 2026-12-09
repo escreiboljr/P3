@@ -41,7 +41,6 @@ namespace P3
 
         public double iasInicial { get; set; } = double.NaN;
         public double v2Adoptada { get; set; } = double.NaN;
-        public double margen { get; set; } = 25.0;
         public double iasLlegada3000 { get; set; } = double.NaN;
         public double iasFinal3000 { get; set; } = double.NaN;
 
@@ -64,18 +63,10 @@ namespace P3
 
         public double incrementoMuestras800 { get; set; } = double.NaN;
 
-        public double limiteIAS =>
-            double.IsFinite(v2Adoptada)
-                ? v2Adoptada + margen
-                : double.NaN;
-
         public int muestrasV2 { get; set; }
 
         public string metodoV2 { get; set; } =
-            "MEDIA 5 IAS DESDE 800 FT AAL MENOS 10 KT";
-
-        public double tiempoSuperacion { get; set; } = double.NaN;
-        public double alturaSuperacion { get; set; } = double.NaN;
+            "MEDIANA 5 IAS DESDE 800 FT AAL MENOS 10 KT";
 
         public string nadp { get; set; } = "NO EVALUABLE";
         public string estado { get; set; } = "DATOS INSUFICIENTES";
@@ -83,21 +74,27 @@ namespace P3
 
     public static class AnalizadorNADP
     {
-        // Límites de calidad elegidos para esta implementación.
-        // No son umbrales oficiales del procedimiento NADP.
+        public const string versionMetodo =
+    "NADP_VENTANAS_AAL_1";
+
         private const double huecoMaximoSegundos = 12.5;
         private const double esperaMaximaIAS = 12.5;
 
-        // Altitud QNH menos elevación del aeródromo = altura AAL.
-        // AAL: sobre el nivel del aeródromo.
         private const double elevacionAerodromoFt = 14.0;
 
-        // Hipótesis y tolerancias del estudio.
-        private const double margenInicialSobreV2 = 10.0;
-        private const double margenClasificacion = 25.0;
-        private const double dispersionMaximaInicialKt = 20.0;
-        private const double duracionMinimaSuperacionS = 8.0;
-        private const int muestrasMinimasSuperacion = 3;
+        public const double margenInicialSobreV2 = 10.0;
+        public const double umbralDiferenciaIAS = 40.0;
+        public const double limiteIncrementoInicialKt = 25.0;
+
+        private const int muestrasReferenciaIAS = 5;
+
+        private const int muestrasPosterioresMinimas = 7;
+        private const int muestrasPosterioresMaximas = 20;
+        private const double ventanaPosteriorSegundos = 90.0;
+
+        private const int muestrasConfirmacion = 3;
+        private const double aumentoPosteriorRequeridoKt = 10.0;
+        private const double aumentoMinimoPorMuestraKt = 5.0;
 
         public static List<ResultadoNADP> Analizar(
     IEnumerable<AvionSimulacion> aviones,
@@ -122,8 +119,7 @@ namespace P3
             {
                 var resultado = new ResultadoNADP
                 {
-                    plan = avion.planVuelo,
-                    margen = margenClasificacion
+                    plan = avion.planVuelo
                 };
 
                 resultados.Add(resultado);
@@ -174,13 +170,11 @@ namespace P3
                     continue;
                 }
 
-                var muestras = obtenerTrayectoria(avion);
+                // Alturas sobre el aeródromo: 800 y 3000 ft AAL.
+                // Se utiliza el mismo cálculo que la clasificación NADP.
+                resultado.nivel800 = BuscarNivel(datos, 800.0);
 
-                resultado.nivel800 = BuscarNivel(
-                    datos, muestras, 800 + elevacionAerodromoFt);
-
-                resultado.nivel3000 = BuscarNivel(
-                    datos, muestras, 3000 + elevacionAerodromoFt);
+                resultado.nivel3000 = BuscarNivel(datos, 3000.0);
 
                 AnalizarVentanas(datos, resultado);
             }
@@ -202,288 +196,80 @@ namespace P3
                 : double.NaN;
         }
 
-        private static bool AdoptarV2(
-            List<TiraDatosDecod048> datos,
-            ResultadoNADP resultado,
-            out TiraDatosDecod048 referencia)
-        {
-            referencia = null;
-
-            // Solo usamos datos anteriores a la primera llegada a 800 ft:
-            // así no mezclamos un ascenso posterior ni datos futuros.
-            var iniciales = datos
-                .TakeWhile(d => AlturaAAL(d) <= 800)
-                .Where(d =>
-                    AlturaAAL(d) >= 400 &&
-                    double.IsFinite(ObtenerIAS(d)))
-                .ToList();
-
-            resultado.muestrasV2 = iniciales.Count;
-
-            if (iniciales.Count < 3)
-            {
-                resultado.estado =
-                    "V2 NO ESTIMABLE: MENOS DE 3 IAS ENTRE 400 Y 800 FT AAL";
-                return false;
-            }
-
-            var primera = iniciales[0];
-            var ultima = iniciales[iniciales.Count - 1];
-
-            // Evitamos adoptar la referencia demasiado lejos de 800 ft.
-            if (AlturaAAL(ultima) < 600 ||
-                ultima.TimeOfDay - primera.TimeOfDay < 4)
-            {
-                resultado.estado =
-                    "V2 NO ESTIMABLE: TRAMO INICIAL INSUFICIENTE";
-                return false;
-            }
-
-            for (int i = 1; i < iniciales.Count; i++)
-            {
-                if (iniciales[i].TimeOfDay -
-                    iniciales[i - 1].TimeOfDay > huecoMaximoSegundos)
-                {
-                    resultado.estado =
-                        "V2 NO ESTIMABLE: HUECO EN LAS IAS INICIALES";
-                    return false;
-                }
-            }
-
-            var velocidades = iniciales
-                .Select(ObtenerIAS)
-                .OrderBy(v => v)
-                .ToList();
-
-            if (velocidades[velocidades.Count - 1] -
-                velocidades[0] > dispersionMaximaInicialKt)
-            {
-                resultado.estado =
-                    "V2 NO ESTIMABLE: IAS INICIAL POCO ESTABLE";
-                return false;
-            }
-
-            int centro = velocidades.Count / 2;
-
-            resultado.iasInicial = velocidades.Count % 2 == 0
-                ? (velocidades[centro - 1] + velocidades[centro]) / 2.0
-                : velocidades[centro];
-
-            // Hipótesis del estudio: IAS inicial = V2 + 10 kt.
-            resultado.v2Adoptada =
-                resultado.iasInicial - margenInicialSobreV2;
-
-            referencia = ultima;
-
-            if (ObtenerIAS(referencia) > resultado.limiteIAS)
-            {
-                resultado.estado =
-                    "LIMITE YA SUPERADO EN EL TRAMO DE REFERENCIA";
-                return false;
-            }
-
-            return true;
-        }
-
-        private static void ClasificarPerfil(
-            List<TiraDatosDecod048> datos,
-            TiraDatosDecod048 referencia,
-            ResultadoNADP resultado)
-        {
-            TiraDatosDecod048 anterior = referencia;
-            TiraDatosDecod048 inicioSuperacion = null;
-
-            int muestrasSuperacion = 0;
-            double tiempoCruce = double.NaN;
-            double alturaCruce = double.NaN;
-
-            foreach (var actual in datos.Where(
-                d => d.TimeOfDay > referencia.TimeOfDay))
-            {
-                double iasActual = ObtenerIAS(actual);
-
-                if (!double.IsFinite(iasActual))
-                    continue;
-
-                double intervalo = actual.TimeOfDay - anterior.TimeOfDay;
-
-                // Un hueco puede ocultar la aceleración.
-                // No clasificamos utilizando solo los datos posteriores.
-                if (intervalo > huecoMaximoSegundos)
-                {
-                    resultado.estado =
-                        "HUECO DE IAS: NO SE PUEDE LOCALIZAR LA SUPERACION";
-                    return;
-                }
-
-                if (AlturaAAL(actual) < AlturaAAL(anterior) - 100)
-                {
-                    resultado.estado =
-                        "PERFIL NO ASCENDENTE: REVISAR";
-                    return;
-                }
-
-                if (iasActual > resultado.limiteIAS)
-                {
-                    if (inicioSuperacion == null)
-                    {
-                        inicioSuperacion = actual;
-                        muestrasSuperacion = 1;
-
-                        double iasAnterior = ObtenerIAS(anterior);
-
-                        // Interpolamos entre la última IAS <= límite
-                        // y la primera IAS > límite.
-                        double fraccion =
-                            (resultado.limiteIAS - iasAnterior) /
-                            (iasActual - iasAnterior);
-
-                        fraccion = Math.Max(0, Math.Min(1, fraccion));
-
-                        tiempoCruce =
-                            anterior.TimeOfDay + fraccion * intervalo;
-
-                        alturaCruce =
-                            AlturaAAL(anterior) +
-                            fraccion *
-                            (AlturaAAL(actual) - AlturaAAL(anterior));
-                    }
-                    else
-                    {
-                        muestrasSuperacion++;
-                    }
-
-                    bool sostenida =
-                        muestrasSuperacion >= muestrasMinimasSuperacion &&
-                        actual.TimeOfDay - inicioSuperacion.TimeOfDay >=
-                            duracionMinimaSuperacionS;
-
-                    if (sostenida)
-                    {
-                        resultado.tiempoSuperacion = tiempoCruce;
-                        resultado.alturaSuperacion = alturaCruce;
-
-                        // Bandas de decisión del estudio.
-                        // No son límites oficiales NADP.
-                        if (alturaCruce >= 800 && alturaCruce <= 1500)
-                        {
-                            resultado.nadp = "NADP 2";
-                            resultado.estado =
-                                "ESTIMADO: SUPERACION TEMPRANA DE V2 + 25";
-                        }
-                        else if (alturaCruce >= 2500 && alturaCruce <= 3500)
-                        {
-                            resultado.nadp = "NADP 1";
-                            resultado.estado =
-                                "ESTIMADO: SUPERACION TARDIA DE V2 + 25";
-                        }
-                        else
-                        {
-                            resultado.estado =
-                                "SUPERACION FUERA DE LAS BANDAS DEL ESTUDIO";
-                        }
-
-                        return;
-                    }
-                }
-                else
-                {
-                    // Una superación aislada no sirve.
-                    inicioSuperacion = null;
-                    muestrasSuperacion = 0;
-                }
-
-                anterior = actual;
-            }
-
-            resultado.estado =
-                "SIN SUPERACION SOSTENIDA OBSERVADA O CAPTURA INCOMPLETA";
-        }
 
         private static NivelNADP BuscarNivel(
-     List<TiraDatosDecod048> datos,
-     List<MenuSimulacion.MuestraTrayectoriaP3> muestras,
-     double objetivo)
+    List<TiraDatosDecod048> datos,
+    double alturaObjetivoAAL)
         {
-            NivelNADP resultado = new NivelNADP();
+            var resultado = new NivelNADP();
 
-            for (int i = 1; i < muestras.Count; i++)
+            if (datos == null ||
+                datos.Count == 0 ||
+                !double.IsFinite(alturaObjetivoAAL) ||
+                alturaObjetivoAAL < 0)
             {
-                var anterior = muestras[i - 1];
-                var actual = muestras[i];
+                resultado.estado =
+                    "DATOS INSUFICIENTES PARA BUSCAR EL CRUCE";
 
-                // Comprobar que las altitudes son válidas
-                if (!anterior.altitudValida ||
-                    !actual.altitudValida)
+                return resultado;
+            }
+
+            // Mismo método y límite de continuidad temporal
+            // que utiliza AnalizarVentanas.
+            double tiempoCruce = BuscarTiempoCruce(
+                datos,
+                alturaObjetivoAAL);
+
+            if (!double.IsFinite(tiempoCruce))
+            {
+                resultado.estado =
+                    "SIN CRUCE INTERPOLADO VALIDO";
+
+                return resultado;
+            }
+
+            // Instante estimado del cruce exacto del nivel.
+            resultado.tiempoNivel = tiempoCruce;
+
+            // Altitud QNH correspondiente a la altura AAL objetivo.
+            // Es un valor interpolado, no una detección original.
+            resultado.altitudNivel =
+                alturaObjetivoAAL + elevacionAerodromoFt;
+
+            // Buscar la primera IAS real disponible desde el cruce.
+            // Los datos ya llegan ordenados cronológicamente.
+            foreach (var deteccion in datos)
+            {
+                if (deteccion.TimeOfDay < tiempoCruce)
                     continue;
 
-                // Comprobar la continuidad temporal
-                if (actual.tiempo - anterior.tiempo > 1.001)
+                double retardo =
+                    deteccion.TimeOfDay - tiempoCruce;
+
+                if (retardo > esperaMaximaIAS)
+                    break;
+
+                double ias = ObtenerIAS(deteccion);
+
+                if (!double.IsFinite(ias))
                     continue;
 
-                // Buscar el cruce ascendente del nivel
-                if (anterior.altitud >= objetivo ||
-                    actual.altitud < objetivo)
-                    continue;
-
-                // Comprobar las detecciones QNH originales
-                var radarAnterior = datos.LastOrDefault(d =>
-                    d.TimeOfDay <= anterior.tiempo);
-
-                var radarPosterior = datos.FirstOrDefault(d =>
-                    d.TimeOfDay >= actual.tiempo);
-
-                if (radarAnterior == null ||
-                    radarPosterior == null)
-                    continue;
-
-                if (radarPosterior.TimeOfDay -
-                    radarAnterior.TimeOfDay > huecoMaximoSegundos)
-                    continue;
-
-                if (radarAnterior.altitudQNHFt >= objetivo ||
-                    radarPosterior.altitudQNHFt < objetivo)
-                    continue;
-
-                // Guardar el cruce del nivel
-                resultado.tiempoNivel = actual.tiempo;
-                resultado.altitudNivel = actual.altitud;
-
-                // Buscar una IAS real posterior al cruce
-                foreach (var deteccion in datos)
-                {
-                    if (deteccion.TimeOfDay < actual.tiempo)
-                        continue;
-
-                    double retardo =
-                        deteccion.TimeOfDay - actual.tiempo;
-
-                    if (retardo > esperaMaximaIAS)
-                        break;
-
-                    double ias = ObtenerIAS(deteccion);
-
-                    if (!double.IsFinite(ias))
-                        continue;
-
-                    resultado.ias = ias;
-                    resultado.tiempoIAS = deteccion.TimeOfDay;
-                    resultado.altitudIAS = deteccion.altitudQNHFt;
-
-                    resultado.estado =
-                        "IAS REAL TRAS CRUCE INTERPOLADO";
-
-                    return resultado;
-                }
+                resultado.ias = ias;
+                resultado.tiempoIAS = deteccion.TimeOfDay;
+                resultado.altitudIAS = deteccion.altitudQNHFt;
 
                 resultado.estado =
-                    "SIN IAS VALIDA EN LOS SIGUIENTES 12 S";
+                    "IAS REAL DESDE CRUCE INTERPOLADO";
 
                 return resultado;
             }
 
             resultado.estado =
-                "SIN CRUCE INTERPOLADO VALIDO";
+                "CRUCE VALIDO, SIN IAS REAL EN LOS SIGUIENTES " +
+                esperaMaximaIAS.ToString(
+                    "0.###",
+                    System.Globalization.CultureInfo.GetCultureInfo("es-ES")) +
+                " S";
 
             return resultado;
         }
@@ -512,7 +298,7 @@ namespace P3
                 "Retardo IAS3000 s",
                 "Estado3000",
 
-                "IAS base 5 muestras desde800 kt",
+                "IAS base 5 muestras desde 800 kt",
                 "V2 adoptada kt",
                 "Muestras base800",
                 "Metodo V2",
@@ -527,12 +313,24 @@ namespace P3
                 "Diferencia llegada3000 menos base800 kt",
                 "Incremento posterior3000 kt",
                 "Umbral diferencia IAS kt",
-                "Tiempo cruce base800 mas40 desde3000 s",
+                "Tiempo superacion base800 mas umbral desde3000 s",
                 "Tiempo primer alcance IAS3000 mas10 desde3000 s",
                 "Tiempo confirmacion aumento posterior desde3000 s",
                 "Incremento posterior confirmado kt",
                 "NADP",
-                "Estado"
+                "Estado",
+
+                "Version metodo",
+                "Margen IAS base sobre V2 kt",
+                "Limite incremento muestras iniciales kt",
+                "Hueco maximo entre muestras s",
+                "Muestras base requeridas",
+                "Muestras posteriores minimas",
+                "Muestras posteriores maximas",
+                "Ventana posterior maxima s",
+                "Aumento posterior requerido kt",
+                "Minimo por muestra confirmacion kt",
+                "Muestras confirmacion posterior"
             };
 
             using StreamWriter escritor = new StreamWriter(
@@ -610,7 +408,29 @@ namespace P3
                             resultado.incrementoConfirmado),
 
                         resultado.nadp,
-                        resultado.estado
+                        resultado.estado,
+
+                        versionMetodo,
+
+                        ExportarResultadosP3.Numero(margenInicialSobreV2),
+                        ExportarResultadosP3.Numero(limiteIncrementoInicialKt),
+                        ExportarResultadosP3.Numero(huecoMaximoSegundos),
+
+                        muestrasReferenciaIAS.ToString(
+                            System.Globalization.CultureInfo.InvariantCulture),
+
+                        muestrasPosterioresMinimas.ToString(
+                            System.Globalization.CultureInfo.InvariantCulture),
+
+                        muestrasPosterioresMaximas.ToString(
+                            System.Globalization.CultureInfo.InvariantCulture),
+
+                        ExportarResultadosP3.Numero(ventanaPosteriorSegundos),
+                        ExportarResultadosP3.Numero(aumentoPosteriorRequeridoKt),
+                        ExportarResultadosP3.Numero(aumentoMinimoPorMuestraKt),
+
+                        muestrasConfirmacion.ToString(
+                            System.Globalization.CultureInfo.InvariantCulture)
                       });
 
                 EscribirFila(escritor, valores);
@@ -643,16 +463,15 @@ namespace P3
                     "\"" + (v ?? "").Replace("\"", "\"\"") + "\"")));
         }
 
-        private const double umbralDiferenciaIAS = 40.0;
-
         private static void AnalizarVentanas(
-    List<TiraDatosDecod048> datos,
-    ResultadoNADP resultado)
+     List<TiraDatosDecod048> datos,
+     ResultadoNADP resultado)
         {
             resultado.nadp = "NO EVALUABLE";
 
             resultado.metodoV2 =
-                "MEDIANA 5 IAS DESDE 800 FT AAL MENOS 10 KT";
+                $"MEDIANA {muestrasReferenciaIAS} IAS DESDE " +
+                $"800 FT AAL MENOS {margenInicialSobreV2} KT";
 
             double tiempo800 = BuscarTiempoCruce(datos, 800);
             double tiempo3000 = BuscarTiempoCruce(datos, 3000);
@@ -671,13 +490,11 @@ namespace P3
                 .OrderBy(d => d.TimeOfDay)
                 .ToList();
 
-            // Cinco IAS desde el cruce de 800 ft,
-            // siempre anteriores al cruce de 3000 ft.
             var iniciales = TomarMuestras(
                 iasValidas,
                 tiempo800,
                 tiempo3000,
-                5);
+                muestrasReferenciaIAS);
 
             resultado.muestrasV2 = iniciales.Count;
 
@@ -687,10 +504,11 @@ namespace P3
                     AlturaAAL(iniciales[iniciales.Count - 1]);
             }
 
-            if (iniciales.Count < 5)
+            if (iniciales.Count < muestrasReferenciaIAS)
             {
                 resultado.estado =
-                    "MENOS DE 5 IAS CONTINUAS DESDE 800 FT";
+                    $"MENOS DE {muestrasReferenciaIAS} IAS " +
+                    "CONTINUAS DESDE 800 FT";
                 return;
             }
 
@@ -708,9 +526,8 @@ namespace P3
                 iniciales.Select(ObtenerIAS));
 
             resultado.v2Adoptada =
-                resultado.iasInicial - 10.0;
+                resultado.iasInicial - margenInicialSobreV2;
 
-            // IAS estimada en el instante del cruce de 3000 ft.
             resultado.iasLlegada3000 = InterpolarIAS(
                 iasValidas,
                 tiempo3000);
@@ -722,13 +539,13 @@ namespace P3
                 return;
             }
 
-            // Hasta veinte IAS durante los 90 s posteriores.
-            // TomarMuestras utiliza el límite de huecos de 16,1 s.
+            // Muestras posteriores con la misma continuidad temporal
+            // que las iniciales.
             var posteriores = TomarMuestras(
                 iasValidas,
                 tiempo3000,
-                tiempo3000 + 90.0,
-                20);
+                tiempo3000 + ventanaPosteriorSegundos,
+                muestrasPosterioresMaximas);
 
             resultado.muestras3000 = posteriores.Count;
 
@@ -738,17 +555,17 @@ namespace P3
                     AlturaAAL(posteriores[posteriores.Count - 1]);
             }
 
-            if (posteriores.Count < 7)
+            if (posteriores.Count < muestrasPosterioresMinimas)
             {
                 resultado.estado =
-                    "MENOS DE 7 IAS CONTINUAS DESDE 3000 FT";
+                    $"MENOS DE {muestrasPosterioresMinimas} IAS " +
+                    "CONTINUAS DESDE 3000 FT";
                 return;
             }
 
-            // Resumen del final de toda la ventana observada.
             resultado.iasFinal3000 = Mediana(
                 posteriores
-                    .Skip(posteriores.Count - 3)
+                    .Skip(posteriores.Count - muestrasConfirmacion)
                     .Select(ObtenerIAS));
 
             resultado.diferenciaIAS =
@@ -757,8 +574,7 @@ namespace P3
             resultado.incrementoPosterior =
                 resultado.iasFinal3000 - resultado.iasLlegada3000;
 
-            // Tiempo hasta superar la velocidad inicial + 40 kt.
-            // Si ya estaba superada al cruzar 3000 ft, devuelve 0.
+            // Primera superación de IAS base + umbral.
             resultado.tiempoCruceMargenS = TiempoHastaVelocidad(
                 posteriores,
                 tiempo3000,
@@ -766,26 +582,23 @@ namespace P3
                 resultado.iasInicial + umbralDiferenciaIAS,
                 true);
 
-            // Primera llegada a IAS de cruce de 3000 ft + 10 kt.
-            // Este primer alcance puede ser aislado; por eso
-            // exportamos por separado el tiempo de confirmación.
+            // Primer alcance del aumento posterior requerido.
             resultado.tiempoAumentoPosteriorS = TiempoHastaVelocidad(
                 posteriores,
                 tiempo3000,
                 resultado.iasLlegada3000,
-                resultado.iasLlegada3000 + 10.0,
+                resultado.iasLlegada3000 + aumentoPosteriorRequeridoKt,
                 false);
 
-            // Desde que disponemos de siete muestras, revisar
-            // cada grupo de las tres últimas.
-            // Así no dependemos únicamente del final de la ventana.
-            for (int cantidad = 7;
+            // Conservar el criterio actual:
+            // empezar a confirmar cuando hay siete muestras disponibles.
+            for (int cantidad = muestrasPosterioresMinimas;
                  cantidad <= posteriores.Count;
                  cantidad++)
             {
                 var grupo = posteriores
-                    .Skip(cantidad - 3)
-                    .Take(3)
+                    .Skip(cantidad - muestrasConfirmacion)
+                    .Take(muestrasConfirmacion)
                     .ToList();
 
                 double incrementoGrupo =
@@ -793,10 +606,11 @@ namespace P3
                     resultado.iasLlegada3000;
 
                 bool aumentoConfirmado =
-                    incrementoGrupo >= 10.0 &&
+                    incrementoGrupo >= aumentoPosteriorRequeridoKt &&
                     grupo.All(d =>
                         ObtenerIAS(d) >=
-                        resultado.iasLlegada3000 + 5.0);
+                        resultado.iasLlegada3000 +
+                        aumentoMinimoPorMuestraKt);
 
                 if (!aumentoConfirmado)
                     continue;
@@ -808,15 +622,17 @@ namespace P3
                 break;
             }
 
-            // Comprobar si la referencia inicial ya incluye aceleración.
-            if (resultado.incrementoMuestras800 > 25.0)
+            if (resultado.incrementoMuestras800 >
+                limiteIncrementoInicialKt)
             {
                 if (resultado.diferenciaIAS > umbralDiferenciaIAS)
                 {
                     resultado.nadp = "NADP 2";
+
                     resultado.estado =
                         "ESTIMADO: ACELERACION ENTRE MUESTRAS INICIALES " +
-                        "Y DIFERENCIA AL LLEGAR A 3000 FT MAYOR DE 40 KT";
+                        $"Y DIFERENCIA AL LLEGAR A 3000 FT MAYOR DE " +
+                        $"{umbralDiferenciaIAS} KT";
                 }
                 else
                 {
@@ -824,8 +640,10 @@ namespace P3
                         "NO CLARO, aceleracion entre muestras";
 
                     resultado.estado =
-                        "AUMENTO ENTRE MUESTRAS INICIALES MAYOR DE 25 KT " +
-                        "SIN SUPERAR EL UMBRAL DE 40 KT AL LLEGAR A 3000 FT";
+                        $"AUMENTO ENTRE MUESTRAS INICIALES MAYOR DE " +
+                        $"{limiteIncrementoInicialKt} KT SIN SUPERAR " +
+                        $"EL UMBRAL DE {umbralDiferenciaIAS} KT " +
+                        "AL LLEGAR A 3000 FT";
                 }
 
                 return;
@@ -834,22 +652,30 @@ namespace P3
             if (resultado.diferenciaIAS > umbralDiferenciaIAS)
             {
                 resultado.nadp = "NADP 2";
+
                 resultado.estado =
-                    "ESTIMADO: DIFERENCIA AL LLEGAR A 3000 FT MAYOR DE 40 KT";
+                    "ESTIMADO: DIFERENCIA AL LLEGAR A 3000 FT " +
+                    $"MAYOR DE {umbralDiferenciaIAS} KT";
+
                 return;
             }
 
             if (double.IsFinite(resultado.tiempoConfirmacionPosteriorS))
             {
                 resultado.nadp = "NADP 1";
+
                 resultado.estado =
-                    "ESTIMADO: DIFERENCIA HASTA 40 KT Y AUMENTO POSTERIOR CONFIRMADO";
+                    $"ESTIMADO: DIFERENCIA HASTA {umbralDiferenciaIAS} KT " +
+                    "Y AUMENTO POSTERIOR CONFIRMADO";
+
                 return;
             }
 
             resultado.nadp = "NO CONCLUYENTE";
+
             resultado.estado =
-                "DIFERENCIA HASTA 40 KT SIN AUMENTO POSTERIOR CONFIRMADO";
+                $"DIFERENCIA HASTA {umbralDiferenciaIAS} KT " +
+                "SIN AUMENTO POSTERIOR CONFIRMADO";
         }
 
         private static double BuscarTiempoCruce(

@@ -100,8 +100,11 @@ namespace GUI_ASTERIX
                      "\nCon ambas IAS disponibles: " + conAmbasIAS +
                      "\nCon V2 adoptada: " +
                          resultados.Count(r => double.IsFinite(r.v2Adoptada)) +
-                     "\nUmbral diferencia IAS: 40 kt" +
-                     "\nLimite de aumento entre muestras iniciales: 25 kt" +
+                     "\nUmbral diferencia IAS: " +
+                         AnalizadorNADP.umbralDiferenciaIAS + " kt" +
+
+                     "\nLimite de aumento entre muestras iniciales: " +
+                         AnalizadorNADP.limiteIncrementoInicialKt + " kt" +
                      "\nNADP 1 estimado: " + nadp1 +
                      "\nNADP 2 estimado: " + nadp2 +
                      "\nNo concluyentes: " +

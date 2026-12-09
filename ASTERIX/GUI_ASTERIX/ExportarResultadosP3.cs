@@ -72,7 +72,31 @@ namespace P3
             "Hora salida TMA precedente",
             "Motivo salida TMA precedente",
             "Hora salida TMA seguidor",
-            "Motivo salida TMA seguidor"
+            "Motivo salida TMA seguidor",
+
+            "Horizontal TMA instantes comparados",
+            "Horizontal TMA primera comparacion",
+            "Horizontal TMA ultima comparacion",
+            "Horizontal TMA duracion observada s",
+            "Horizontal TMA hueco maximo s",
+            "Horizontal TMA huecos superiores a 12,5 s",
+            "Horizontal TMA estado cobertura",
+
+            "Operativa TMA instantes comparados",
+            "Operativa TMA primera comparacion",
+            "Operativa TMA ultima comparacion",
+            "Operativa TMA duracion observada s",
+            "Operativa TMA hueco maximo s",
+            "Operativa TMA huecos superiores a 12,5 s",
+            "Operativa TMA estado cobertura",
+            "Hora primera perdida operativa Radar TMA",
+            "Distancia primera perdida operativa Radar TMA NM",
+            "Diferencia altitud primera perdida operativa Radar TMA ft",
+
+            "Hora primera perdida operativa Estela TMA",
+            "Distancia primera perdida operativa Estela TMA NM",
+            "Diferencia altitud primera perdida operativa Estela TMA ft",
+            "Referencia diferencias verticales"
 
         };
 

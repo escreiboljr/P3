@@ -88,6 +88,73 @@ namespace P3
         public double lateralSalidaCorredor { get; set; } = double.NaN;
 
         public double cambioDerrotaGiro { get; set; } = double.NaN;
+        // True: cruce del plano dentro del filtro confirmado.
+        // False: no hubo paso por el filtro en el tramo evaluado.
+        // Null: no se puede determinar el paso por el plano.
+        public bool? pasoPorPlanoTHR
+        {
+            get
+            {
+                if (pasaPorTHR == true)
+                {
+                    if (string.Equals(
+                        metodoPaso,
+                        "INTERPOLACION EN PLANO DEL UMBRAL",
+                        StringComparison.Ordinal))
+                    {
+                        return true;
+                    }
+
+                    // Pasar por el rectángulo no demuestra
+                    // haber cruzado el plano del umbral dentro de él.
+                    return null;
+                }
+
+                if (pasaPorTHR == false)
+                    return false;
+
+                return null;
+            }
+        }
+
+        public string tipoMedidaTHR
+        {
+            get
+            {
+                if (pasaPorTHR == true)
+                {
+                    return pasoPorPlanoTHR == true
+                        ? "PLANO THR"
+                        : "FILTRO GEOGRAFICO";
+                }
+
+                if (giroPrevioSinPaso == true)
+                    return "GIRO PREVIO SIN PASO";
+
+                if (pasaPorTHR == false)
+                    return "SIN PASO OBSERVADO";
+
+                return "DATOS INSUFICIENTES";
+            }
+        }
+
+        // Duración del intervalo de posiciones utilizado.
+        // Cero cuando se utiliza una muestra original.
+        public double intervaloPosicionPaso
+        {
+            get
+            {
+                if (!double.IsFinite(tiempoPosicionAnterior) ||
+                    !double.IsFinite(tiempoPosicionPosterior) ||
+                    tiempoPosicionPosterior < tiempoPosicionAnterior)
+                {
+                    return double.NaN;
+                }
+
+                return tiempoPosicionPosterior -
+                       tiempoPosicionAnterior;
+            }
+        }
     }
 
     public static class AnalizadorTHR
@@ -1196,7 +1263,11 @@ namespace P3
                 "Hora salida corredor estimada",
                 "Longitudinal salida corredor m",
                 "Lateral salida corredor m",
-                "Cambio derrota giro deg");
+                "Cambio derrota giro deg",
+
+                "Tipo medida THR",
+                "Paso por plano THR dentro filtro",
+                "Intervalo posiciones paso s");
 
             foreach (var r in resultados)
             {
@@ -1257,7 +1328,15 @@ namespace P3
 
                     Numero(r.longitudinalSalidaCorredor),
                     Numero(r.lateralSalidaCorredor),
-                    Numero(r.cambioDerrotaGiro));
+                    Numero(r.cambioDerrotaGiro),
+
+                    r.tipoMedidaTHR,
+
+                    r.pasoPorPlanoTHR.HasValue
+                        ? r.pasoPorPlanoTHR.Value.ToString()
+                        : "N/A",
+
+                    Numero(r.intervaloPosicionPaso));
             }
         }
     }

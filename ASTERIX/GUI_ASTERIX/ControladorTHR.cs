@@ -81,12 +81,28 @@ namespace GUI_ASTERIX
                     zonas);
 
                 int pasos = resultados.Count(r =>
-                    r.pasaPorTHR == true);
+    r.pasaPorTHR == true);
 
-                int completos = resultados.Count(r =>
+                int pasosPlano = resultados.Count(r =>
+                    r.pasoPorPlanoTHR == true);
+
+                int pasosSoloFiltro = resultados.Count(r =>
                     r.pasaPorTHR == true &&
+                    r.pasoPorPlanoTHR != true);
+
+                int completosPlano = resultados.Count(r =>
+                    r.pasoPorPlanoTHR == true &&
                     double.IsFinite(r.ias) &&
                     double.IsFinite(r.altitudQNH));
+
+                int completosSoloFiltro = resultados.Count(r =>
+                    r.pasaPorTHR == true &&
+                    r.pasoPorPlanoTHR != true &&
+                    double.IsFinite(r.ias) &&
+                    double.IsFinite(r.altitudQNH));
+
+                int completos =
+                    completosPlano + completosSoloFiltro;
 
                 int girosPrevios = resultados.Count(r =>
                     r.giroPrevioSinPaso == true);
@@ -102,13 +118,22 @@ namespace GUI_ASTERIX
                     ventana,
                     "CSV THR y coordenadas de poligonos guardados.\n\n" +
                     "Vuelos exportados: " + resultados.Count +
-                    "\nPasos detectados: " + pasos +
-                    "\nCon IAS y altitud disponibles: " + completos +
+
+                    "\n\nPASOS DETECTADOS" +
+                    "\nTotal por plano o filtro: " + pasos +
+                    "\nCruce del plano THR confirmado: " + pasosPlano +
+                    "\nSolo filtro, plano no confirmado: " + pasosSoloFiltro +
+
+                    "\n\nDISPONIBILIDAD DE IAS Y ALTITUD" +
+                    "\nCompletos en plano THR: " + completosPlano +
+                    "\nCompletos solo en filtro: " + completosSoloFiltro +
                     "\nPasos con datos parciales: " + (pasos - completos) +
-                    "\nGiro previo sin paso por filtro: " + girosPrevios +
+
+                    "\n\nSIN PASO CONFIRMADO POR EL FILTRO" +
+                    "\nGiro previo sin paso: " + girosPrevios +
                     "\nSin paso observado y giro no confirmado: " + sinPaso +
-                    "\nDatos insuficientes para determinar el paso: " +
-                    insuficientes ,
+                    "\nDatos insuficientes: " + insuficientes,
+
                     "Resultados THR",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Information);
