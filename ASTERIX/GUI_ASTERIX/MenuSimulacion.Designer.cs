@@ -52,6 +52,12 @@
             resultadosGeneralesToolStripMenuItem = new ToolStripMenuItem();
             analisisNADPToolStripMenuItem = new ToolStripMenuItem();
             virajes24LToolStripMenuItem = new ToolStripMenuItem();
+            estToolStripMenuItem = new ToolStripMenuItem();
+            formularioToolStripMenuItem = new ToolStripMenuItem();
+            inputsGeneralesToolStripMenuItem = new ToolStripMenuItem();
+            departuresConsecutivosToolStripMenuItem = new ToolStripMenuItem();
+            nADPToolStripMenuItem = new ToolStripMenuItem();
+            tHRToolStripMenuItem = new ToolStripMenuItem();
             timerSimulacion = new System.Windows.Forms.Timer(components);
             trackBarVelSimulacion = new TrackBar();
             dataGridAviones = new DataGridView();
@@ -87,7 +93,7 @@
             labelHeatmap0 = new Label();
             pictureBoxEscalaHeatmap = new PictureBox();
             labelDensTraf = new Label();
-            estToolStripMenuItem = new ToolStripMenuItem();
+            virajesToolStripMenuItem = new ToolStripMenuItem();
             menuStrip1.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)trackBarVelSimulacion).BeginInit();
             ((System.ComponentModel.ISupportInitialize)dataGridAviones).BeginInit();
@@ -236,7 +242,7 @@
             // 
             // p3ToolStripMenuItem
             // 
-            p3ToolStripMenuItem.DropDownItems.AddRange(new ToolStripItem[] { cargarPlanDeVueloToolStripMenuItem, exportarResultadosToolStripMenuItem });
+            p3ToolStripMenuItem.DropDownItems.AddRange(new ToolStripItem[] { cargarPlanDeVueloToolStripMenuItem, exportarResultadosToolStripMenuItem, formularioToolStripMenuItem });
             p3ToolStripMenuItem.Font = new Font("Segoe UI", 12F);
             p3ToolStripMenuItem.Name = "p3ToolStripMenuItem";
             p3ToolStripMenuItem.Size = new Size(40, 25);
@@ -276,6 +282,48 @@
             virajes24LToolStripMenuItem.Size = new Size(229, 26);
             virajes24LToolStripMenuItem.Text = "Virajes 24L";
             virajes24LToolStripMenuItem.Click += virajes24LToolStripMenuItem_Click;
+            // 
+            // estToolStripMenuItem
+            // 
+            estToolStripMenuItem.Name = "estToolStripMenuItem";
+            estToolStripMenuItem.Size = new Size(229, 26);
+            estToolStripMenuItem.Text = "Estudio THR";
+            estToolStripMenuItem.Click += estToolStripMenuItem_Click;
+            // 
+            // formularioToolStripMenuItem
+            // 
+            formularioToolStripMenuItem.DropDownItems.AddRange(new ToolStripItem[] { inputsGeneralesToolStripMenuItem, departuresConsecutivosToolStripMenuItem, nADPToolStripMenuItem, tHRToolStripMenuItem, virajesToolStripMenuItem });
+            formularioToolStripMenuItem.Name = "formularioToolStripMenuItem";
+            formularioToolStripMenuItem.Size = new Size(224, 26);
+            formularioToolStripMenuItem.Text = "Formulario";
+            // 
+            // inputsGeneralesToolStripMenuItem
+            // 
+            inputsGeneralesToolStripMenuItem.Name = "inputsGeneralesToolStripMenuItem";
+            inputsGeneralesToolStripMenuItem.Size = new Size(250, 26);
+            inputsGeneralesToolStripMenuItem.Text = "Inputs generales";
+            inputsGeneralesToolStripMenuItem.Click += inputsGeneralesToolStripMenuItem_Click;
+            // 
+            // departuresConsecutivosToolStripMenuItem
+            // 
+            departuresConsecutivosToolStripMenuItem.Name = "departuresConsecutivosToolStripMenuItem";
+            departuresConsecutivosToolStripMenuItem.Size = new Size(250, 26);
+            departuresConsecutivosToolStripMenuItem.Text = "Departures consecutivos";
+            departuresConsecutivosToolStripMenuItem.Click += departuresConsecutivosToolStripMenuItem_Click;
+            // 
+            // nADPToolStripMenuItem
+            // 
+            nADPToolStripMenuItem.Name = "nADPToolStripMenuItem";
+            nADPToolStripMenuItem.Size = new Size(250, 26);
+            nADPToolStripMenuItem.Text = "NADP";
+            nADPToolStripMenuItem.Click += nADPToolStripMenuItem_Click;
+            // 
+            // tHRToolStripMenuItem
+            // 
+            tHRToolStripMenuItem.Name = "tHRToolStripMenuItem";
+            tHRToolStripMenuItem.Size = new Size(250, 26);
+            tHRToolStripMenuItem.Text = "THR";
+            tHRToolStripMenuItem.Click += tHRToolStripMenuItem_Click;
             // 
             // timerSimulacion
             // 
@@ -691,12 +739,12 @@
             labelDensTraf.TabIndex = 0;
             labelDensTraf.Text = "Densidad de trafico";
             // 
-            // estToolStripMenuItem
+            // virajesToolStripMenuItem
             // 
-            estToolStripMenuItem.Name = "estToolStripMenuItem";
-            estToolStripMenuItem.Size = new Size(229, 26);
-            estToolStripMenuItem.Text = "Estudio THR";
-            estToolStripMenuItem.Click += estToolStripMenuItem_Click;
+            virajesToolStripMenuItem.Name = "virajesToolStripMenuItem";
+            virajesToolStripMenuItem.Size = new Size(250, 26);
+            virajesToolStripMenuItem.Text = "Virajes";
+            virajesToolStripMenuItem.Click += virajesToolStripMenuItem_Click;
             // 
             // MenuSimulacion
             // 
@@ -817,5 +865,11 @@
         private ToolStripMenuItem analisisNADPToolStripMenuItem;
         private ToolStripMenuItem virajes24LToolStripMenuItem;
         private ToolStripMenuItem estToolStripMenuItem;
+        private ToolStripMenuItem formularioToolStripMenuItem;
+        private ToolStripMenuItem inputsGeneralesToolStripMenuItem;
+        private ToolStripMenuItem departuresConsecutivosToolStripMenuItem;
+        private ToolStripMenuItem nADPToolStripMenuItem;
+        private ToolStripMenuItem tHRToolStripMenuItem;
+        private ToolStripMenuItem virajesToolStripMenuItem;
     }
 }

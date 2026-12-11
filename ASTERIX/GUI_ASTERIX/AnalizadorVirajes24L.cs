@@ -86,6 +86,43 @@ namespace P3
             distanciaBCNMetros / 1852.0;
 
         public string estadoRadialInicioBCN { get; set; } = "SIN CALCULAR";
+        public bool? cumple500ft { get; set; }
+
+        public string estado500ft { get; set; } =
+            "NO CONCLUYENTE: SIN INICIO DE ALABEO ACOTADO";
+
+        public double tiempoAnteriorAlabeo { get; set; } =
+            double.NaN;
+
+        public double tiempoPrimeraMuestraAlabeo { get; set; } =
+            double.NaN;
+
+        public double tiempoInicioAlabeo { get; set; } =
+            double.NaN;
+
+        public double intervaloInicioAlabeo =>
+            tiempoPrimeraMuestraAlabeo - tiempoAnteriorAlabeo;
+
+        public double altitudInicioAlabeo { get; set; } =
+            double.NaN;
+
+        public double altitudMinimaIntervaloAlabeo { get; set; } =
+            double.NaN;
+
+        public double altitudMaximaIntervaloAlabeo { get; set; } =
+            double.NaN;
+
+        public double latitudInicioAlabeo { get; set; } =
+            double.NaN;
+
+        public double longitudInicioAlabeo { get; set; } =
+            double.NaN;
+
+        public double xInicioAlabeo { get; set; } =
+            double.NaN;
+
+        public double yInicioAlabeo { get; set; } =
+            double.NaN;
 
         // Datos originales de posición preparados una sola vez.
         // Se utilizan tanto para el análisis como para el mapa.
@@ -102,6 +139,11 @@ namespace P3
 
     public static class AnalizadorVirajes24L
     {
+        // Tolerancia del detector, no límite oficial de alabeo.
+        private const double alabeoNiveladoMaximo = 1.0;
+
+        // Referencia de esta comprobación: altitud QNH.
+        private const double limiteInicioAlabeoFt = 500.0;
         // Parámetros del detector original.
         // Son tolerancias del estudio, no límites oficiales.
         private const double desviacionDeteccion = 3.0;
@@ -354,7 +396,12 @@ namespace P3
                     }
 
                     ComprobarAlabeo(
-                        datos, resultado, cambioActual);
+                    datos, resultado, cambioActual);
+
+                    ComprobarInicioAlabeo500(
+                        datos,
+                        resultado,
+                        proyeccionRadial);
 
                     // Conservar el primer cambio confirmado.
                     break;
@@ -384,6 +431,272 @@ namespace P3
             }
 
             return resultados;
+        }
+        private static void ComprobarInicioAlabeo500(
+    List<TiraDatosDecod048> datos,
+    ResultadoViraje24L resultado,
+    GeoUtils proyeccion)
+        {
+            if (!resultado.cambioHDGDetectado)
+                return;
+
+            double sentido = Math.Sign(
+                resultado.variacionDeteccion);
+
+            if (sentido == 0)
+                return;
+
+            var muestrasRA = datos
+                .Where(d =>
+                    double.IsFinite(ObtenerRA(d)) &&
+                    d.TimeOfDay <= resultado.tiempoConfirmacion)
+                .OrderBy(d => d.TimeOfDay)
+                .ToList();
+
+            for (int i = 1; i < muestrasRA.Count - 1; i++)
+            {
+                var anterior = muestrasRA[i - 1];
+                var actual = muestrasRA[i];
+                var siguiente = muestrasRA[i + 1];
+
+                // Asociar el alabeo al cambio HDG confirmado.
+                // No buscar un inicio posterior a la detección HDG.
+                if (actual.TimeOfDay <
+                        resultado.tiempoDeteccion - ventanaApoyoRA ||
+                    actual.TimeOfDay > resultado.tiempoDeteccion)
+                {
+                    continue;
+                }
+
+                double raAnterior = ObtenerRA(anterior);
+                double raActual = ObtenerRA(actual);
+                double raSiguiente = ObtenerRA(siguiente);
+
+                // Debe existir una muestra previa casi nivelada.
+                if (Math.Abs(raAnterior) > alabeoNiveladoMaximo)
+                    continue;
+
+                // Dos muestras de alabeo en el sentido del giro.
+                if (raActual * sentido < alabeoMinimo ||
+                    raSiguiente * sentido < alabeoMinimo)
+                {
+                    continue;
+                }
+
+                double dt1 =
+                    actual.TimeOfDay - anterior.TimeOfDay;
+
+                double dt2 =
+                    siguiente.TimeOfDay - actual.TimeOfDay;
+
+                if (dt1 <= 0 ||
+                    dt2 <= 0 ||
+                    dt1 > huecoMaximoHDG ||
+                    dt2 > huecoMaximoHDG)
+                {
+                    continue;
+                }
+
+                // Rechazar un alabeo aislado que desaparezca
+                // antes de confirmar el cambio de heading.
+                bool sostenido = true;
+
+                for (int j = i + 1; j < muestrasRA.Count; j++)
+                {
+                    double intervalo =
+                        muestrasRA[j].TimeOfDay -
+                        muestrasRA[j - 1].TimeOfDay;
+
+                    if (intervalo <= 0 ||
+                        intervalo > huecoMaximoHDG ||
+                        ObtenerRA(muestrasRA[j]) * sentido <
+                            alabeoMinimo)
+                    {
+                        sostenido = false;
+                        break;
+                    }
+                }
+
+                double ultimoTiempoRA =
+                    muestrasRA[muestrasRA.Count - 1].TimeOfDay;
+
+                if (!sostenido ||
+                    resultado.tiempoConfirmacion - ultimoTiempoRA >
+                        huecoMaximoHDG)
+                {
+                    continue;
+                }
+
+                resultado.tiempoAnteriorAlabeo =
+                    anterior.TimeOfDay;
+
+                resultado.tiempoPrimeraMuestraAlabeo =
+                    actual.TimeOfDay;
+
+                resultado.tiempoInicioAlabeo =
+                    (anterior.TimeOfDay + actual.TimeOfDay) / 2.0;
+
+                // Coordenadas del mismo inicio estimado.
+                if (TienePosicion(anterior) && TienePosicion(actual))
+                {
+                    resultado.latitudInicioAlabeo = Interpolar(
+                        anterior.PositionCorrectedLatLonAlt[0],
+                        actual.PositionCorrectedLatLonAlt[0],
+                        0.5);
+
+                    resultado.longitudInicioAlabeo = Interpolar(
+                        anterior.PositionCorrectedLatLonAlt[1],
+                        actual.PositionCorrectedLatLonAlt[1],
+                        0.5);
+
+                    var posicion = ProyectarPuntoRadial234(
+                        resultado.latitudInicioAlabeo,
+                        resultado.longitudInicioAlabeo,
+                        proyeccion);
+
+                    if (double.IsFinite(posicion.x) &&
+                        double.IsFinite(posicion.y))
+                    {
+                        resultado.xInicioAlabeo = posicion.x;
+                        resultado.yInicioAlabeo = posicion.y;
+                    }
+                }
+
+                bool alturaAnteriorDisponible =
+                    InterpolarAltitudQNHAlabeo(
+                        datos,
+                        anterior.TimeOfDay,
+                        out double alturaAnterior);
+
+                bool alturaActualDisponible =
+                    InterpolarAltitudQNHAlabeo(
+                        datos,
+                        actual.TimeOfDay,
+                        out double alturaActual);
+
+                bool alturaInicioDisponible =
+                    InterpolarAltitudQNHAlabeo(
+                        datos,
+                        resultado.tiempoInicioAlabeo,
+                        out double alturaInicio);
+
+                if (alturaInicioDisponible)
+                {
+                    resultado.altitudInicioAlabeo =
+                        alturaInicio;
+                }
+
+                if (!alturaAnteriorDisponible ||
+                    !alturaActualDisponible ||
+                    !alturaInicioDisponible)
+                {
+                    resultado.estado500ft =
+                        "NO CONCLUYENTE: ALTITUD QNH INSUFICIENTE";
+
+                    return;
+                }
+
+                // Considerar también las altitudes originales que haya
+                // dentro del intervalo, no solo sus extremos.
+                var alturas = datos
+                    .Where(d =>
+                        d.TimeOfDay >= anterior.TimeOfDay &&
+                        d.TimeOfDay <= actual.TimeOfDay)
+                    .Select(ObtenerAltitudQNH)
+                    .Where(h => double.IsFinite(h))
+                    .ToList();
+
+                alturas.Add(alturaAnterior);
+                alturas.Add(alturaActual);
+                alturas.Add(alturaInicio);
+
+                resultado.altitudMinimaIntervaloAlabeo =
+                    alturas.Min();
+
+                resultado.altitudMaximaIntervaloAlabeo =
+                    alturas.Max();
+
+                if (resultado.altitudMaximaIntervaloAlabeo <
+                    limiteInicioAlabeoFt)
+                {
+                    resultado.cumple500ft = true;
+
+                    resultado.estado500ft =
+                        "CUMPLE ESTIMADO: INTERVALO BAJO 500 FT QNH";
+                }
+                else if (resultado.altitudMinimaIntervaloAlabeo >=
+                         limiteInicioAlabeoFt)
+                {
+                    resultado.cumple500ft = false;
+
+                    resultado.estado500ft =
+                        "NO CUMPLE ESTIMADO: INTERVALO DESDE 500 FT QNH";
+                }
+                else
+                {
+                    resultado.cumple500ft = null;
+
+                    resultado.estado500ft =
+                        "NO CONCLUYENTE: INTERVALO ATRAVIESA 500 FT QNH";
+                }
+
+                // Conservar el primer inicio de alabeo confirmado.
+                return;
+            }
+        }
+
+        private static bool InterpolarAltitudQNHAlabeo(
+            List<TiraDatosDecod048> datos,
+            double tiempo,
+            out double altitud)
+        {
+            altitud = double.NaN;
+
+            TiraDatosDecod048 anterior = null;
+
+            foreach (var actual in datos)
+            {
+                double alturaActual = ObtenerAltitudQNH(actual);
+
+                if (!double.IsFinite(alturaActual))
+                    continue;
+
+                if (Math.Abs(actual.TimeOfDay - tiempo) < 0.000001)
+                {
+                    altitud = alturaActual;
+                    return true;
+                }
+
+                if (actual.TimeOfDay > tiempo)
+                {
+                    if (anterior == null)
+                        return false;
+
+                    double intervalo =
+                        actual.TimeOfDay - anterior.TimeOfDay;
+
+                    if (intervalo <= 0 ||
+                        intervalo > huecoMaximoHDG)
+                    {
+                        return false;
+                    }
+
+                    double fraccion =
+                        (tiempo - anterior.TimeOfDay) / intervalo;
+
+                    altitud = Interpolar(
+                        ObtenerAltitudQNH(anterior),
+                        alturaActual,
+                        fraccion);
+
+                    return double.IsFinite(altitud);
+                }
+
+                anterior = actual;
+            }
+
+            // No extrapolar fuera de las muestras disponibles.
+            return false;
         }
 
         private static string ObtenerCasosParticulares(
@@ -654,7 +967,21 @@ namespace P3
                 "Distancia BCN a inicio NM",
                 "Estado radial inicio BCN",
 
-                "Casos particulares"
+                "Casos particulares",
+
+                "Hora ultima muestra nivelada RA",
+                "Hora primera muestra alabeo sostenido",
+                "Hora inicio alabeo estimado",
+                "Intervalo inicio alabeo s",
+                "Altitud QNH inicio alabeo ft",
+                "Altitud minima intervalo alabeo ft",
+                "Altitud maxima intervalo alabeo ft",
+                "Latitud inicio alabeo",
+                "Longitud inicio alabeo",
+                "X inicio alabeo m",
+                "Y inicio alabeo m",
+                "Cumple inicio bajo 500 ft QNH",
+                "Estado comprobacion 500 ft"
             };
 
             using var escritor = new StreamWriter(
@@ -738,7 +1065,40 @@ namespace P3
                     ExportarResultadosP3.Numero(r.distanciaBCNNM),
                     r.estadoRadialInicioBCN,
 
-                    r.casosParticulares
+                    r.casosParticulares,
+
+                    Hora(r.tiempoAnteriorAlabeo),
+                    Hora(r.tiempoPrimeraMuestraAlabeo),
+                    Hora(r.tiempoInicioAlabeo),
+
+                    ExportarResultadosP3.Numero(
+                        r.intervaloInicioAlabeo),
+
+                    ExportarResultadosP3.Numero(
+                        r.altitudInicioAlabeo),
+
+                    ExportarResultadosP3.Numero(
+                        r.altitudMinimaIntervaloAlabeo),
+
+                    ExportarResultadosP3.Numero(
+                        r.altitudMaximaIntervaloAlabeo),
+
+                    ExportarResultadosP3.Numero(
+                        r.latitudInicioAlabeo, 7),
+
+                    ExportarResultadosP3.Numero(
+                        r.longitudInicioAlabeo, 7),
+
+                    ExportarResultadosP3.Numero(
+                        r.xInicioAlabeo, 3),
+
+                    ExportarResultadosP3.Numero(
+                        r.yInicioAlabeo, 3),
+
+                    ExportarResultadosP3.Indicador(
+                        r.cumple500ft),
+
+                    r.estado500ft
                 });
             }
         }

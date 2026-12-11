@@ -7,23 +7,25 @@ using GMap.NET;
 using GMap.NET.MapProviders;
 using GMap.NET.WindowsForms;
 using GMap.NET.WindowsForms.Markers;
-using System;
-using System.Collections.Generic;
-using System.Drawing;
-using System.Linq;
 using Gst;
 using Microsoft.VisualBasic;
+using MultiCAT6.Utils;
+using P3;
 using Simulacion;
+using System;
+using System.Collections.Generic;
 using System.Data.Entity.Core.Mapping;
 using System.Diagnostics;
+using System.Drawing;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Globalization;
+using System.Linq;
 using System.Security.Policy;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Drawing;
 using System.Windows.Forms;
-using P3;
-using MultiCAT6.Utils;
-using System.Drawing.Drawing2D;
 
 namespace GUI_ASTERIX
 {
@@ -2855,10 +2857,7 @@ namespace GUI_ASTERIX
                     // 1. CARGAR PLANES DE VUELO
                     // ==========================================
 
-                    LectorPlanesVueloP3 lector =
-                        new LectorPlanesVueloP3();
-
-                    planesVueloP3 = lector.LeerExcel(
+                    planesVueloP3 = EstadisticasP3.CargarPlanesP3(
                         explorador.FileName);
 
                     // Identificar SID y grupos
@@ -4593,8 +4592,11 @@ namespace GUI_ASTERIX
             double? tiempoTWR = SeparacionesEstela.TiempoTWR(
                 categoriaPrecedente, categoriaSeguidor);
 
-            // Si no aparece en las tablas, no aplica estela
-            if (!minimaTWR.HasValue && !minimaTMA.HasValue)
+            // No aplica únicamente cuando no hay ningún mínimo:
+            // ni distancia TWR, ni distancia TMA, ni tiempo TWR.
+            if (!minimaTWR.HasValue &&
+                !minimaTMA.HasValue &&
+                !tiempoTWR.HasValue)
             {
                 avion.estadoEstelaP3 = "NO APLICA";
                 return;
@@ -4612,13 +4614,13 @@ namespace GUI_ASTERIX
                 }
             }
 
-            // Diferencia entre las horas ATOT del Excel
-            if (double.IsFinite(planSeguidor.atot) &&
-                double.IsFinite(planPrecedente.atot))
-            {
-                avion.tiempoEntreDespeguesP3 =
-                    planSeguidor.atot - planPrecedente.atot;
-            }
+            // Intervalo entre las primeras detecciones válidas
+            // a 0,5 NM después del DER.
+            avion.tiempoEntreDespeguesP3 =
+                CalcularIntervaloPasos05P3(
+                    avion,
+                    out double pasoPrecedente05,
+                    out double pasoSeguidor05);
 
             if (tiempoTWR.HasValue)
             {
@@ -4646,6 +4648,41 @@ namespace GUI_ASTERIX
             }
 
             avion.estadoEstelaP3 = "EVALUADA";
+        }
+
+        private double CalcularIntervaloPasos05P3(
+    AvionSimulacion avion,
+    out double tiempoPrecedente,
+    out double tiempoSeguidor)
+        {
+            tiempoPrecedente = double.NaN;
+            tiempoSeguidor = double.NaN;
+
+            if (avion == null || avion.avionPrecedente == null)
+                return double.NaN;
+
+            bool precedenteEncontrado = BuscarCruce05P3(
+                avion.avionPrecedente,
+                out tiempoPrecedente,
+                out double xp,
+                out double yp);
+
+            bool seguidorEncontrado = BuscarCruce05P3(
+                avion,
+                out tiempoSeguidor,
+                out double xs,
+                out double ys);
+
+            if (!precedenteEncontrado ||
+                !seguidorEncontrado ||
+                !double.IsFinite(tiempoPrecedente) ||
+                !double.IsFinite(tiempoSeguidor) ||
+                tiempoSeguidor < tiempoPrecedente)
+            {
+                return double.NaN;
+            }
+
+            return tiempoSeguidor - tiempoPrecedente;
         }
 
         private void CalcularPerdidasOperativasP3(
@@ -4706,10 +4743,13 @@ namespace GUI_ASTERIX
             }
 
             bool altitudSeguidor = ObtenerAltitudPresionInterpoladaP3(
-                avion, tiempoTWR, out double hSeguidor);
+    avion, tiempoTWR, out double hSeguidor);
 
             bool altitudPrecedente = ObtenerAltitudPresionInterpoladaP3(
                 precedente, tiempoTWR, out double hPrecedente);
+
+            // null significa que no conocemos la diferencia vertical.
+            bool? verticalInsuficienteTWR = null;
 
             if (altitudSeguidor && altitudPrecedente)
             {
@@ -4718,80 +4758,54 @@ namespace GUI_ASTERIX
 
                 avion.diferenciaAltitudTWR = diferencia;
 
-                bool separacionVerticalInsuficiente =
+                verticalInsuficienteTWR =
                     diferencia < 1000.0;
 
-                // Radar TWR: mínimo horizontal de 3 NM
+                // Radar: exige distancia y altura simultáneamente.
                 if (double.IsFinite(avion.separacionTWR))
                 {
                     avion.perdidaRadarTWR =
                         avion.separacionTWR < 3.0 &&
-                        separacionVerticalInsuficiente;
+                        verticalInsuficienteTWR.Value;
                 }
+            }
 
-                // Estela TWR: distinguir entre criterio no aplicable
-                // y criterio aplicable cuyo resultado no está disponible.
-                bool aplicaDistancia =
-                    double.IsFinite(avion.minimaEstelaTWR);
+            // Estela: comprobar por separado distancia/altura y tiempo.
+            bool aplicaDistanciaTWR =
+                double.IsFinite(avion.minimaEstelaTWR);
 
-                bool aplicaTiempo =
-                    double.IsFinite(avion.tiempoMinimoEstelaTWR);
+            bool aplicaTiempoTWR =
+                double.IsFinite(avion.tiempoMinimoEstelaTWR);
 
-                bool? incumpleEstelaTotal = null;
+            avion.perdidaEstelaTWR = null;
 
-                avion.perdidaEstelaTWR = null;
+            if (aplicaDistanciaTWR || aplicaTiempoTWR)
+            {
+                // Un criterio no aplicable no provoca incumplimiento.
+                bool? incumplePorDistanciaYAltura = false;
+                bool? incumplePorTiempo = false;
 
-                if (aplicaDistancia || aplicaTiempo)
+                if (aplicaDistanciaTWR)
                 {
-                    bool incumpleDistancia =
-                        aplicaDistancia &&
-                        avion.incumplimientoEstelaTWR == true;
-
-                    bool incumpleTiempo =
-                        aplicaTiempo &&
-                        avion.incumplimientoTiempoEstelaTWR == true;
-
-                    if (incumpleDistancia || incumpleTiempo)
-                    {
-                        // Basta un incumplimiento conocido para confirmar
-                        // el incumplimiento horizontal por estela.
-                        incumpleEstelaTotal = true;
-                    }
-                    else
-                    {
-                        bool distanciaResuelta =
-                            !aplicaDistancia ||
-                            avion.incumplimientoEstelaTWR == false;
-
-                        bool tiempoResuelto =
-                            !aplicaTiempo ||
-                            avion.incumplimientoTiempoEstelaTWR == false;
-
-                        if (distanciaResuelta && tiempoResuelto)
-                        {
-                            // Todos los criterios aplicables se han evaluado
-                            // y ninguno incumple.
-                            incumpleEstelaTotal = false;
-                        }
-
-                        // Si queda algún criterio aplicable sin evaluar,
-                        // conservar null.
-                    }
-
-                    // Este bloque está dentro del if donde ambas altitudes
-                    // están disponibles y la diferencia vertical es conocida.
-                    if (!separacionVerticalInsuficiente)
-                    {
-                        // Con separación vertical suficiente no se produce
-                        // la pérdida operativa definida para el estudio.
-                        avion.perdidaEstelaTWR = false;
-                    }
-                    else
-                    {
-                        // Puede ser true, false o null.
-                        avion.perdidaEstelaTWR = incumpleEstelaTotal;
-                    }
+                    // & conserva el resultado desconocido cuando faltan
+                    // datos necesarios para decidir.
+                    incumplePorDistanciaYAltura =
+                        avion.incumplimientoEstelaTWR &
+                        verticalInsuficienteTWR;
                 }
+
+                if (aplicaTiempoTWR)
+                {
+                    // El tiempo cuenta independientemente de la altura.
+                    incumplePorTiempo =
+                        avion.incumplimientoTiempoEstelaTWR;
+                }
+
+                // Basta cualquiera de los dos incumplimientos.
+                // | permite combinar bool? manteniendo los N/A.
+                avion.perdidaEstelaTWR =
+                    incumplePorDistanciaYAltura |
+                    incumplePorTiempo;
             }
 
             // =====================================================
@@ -5078,15 +5092,11 @@ namespace GUI_ASTERIX
                         // 5. TIEMPO ENTRE DESPEGUES
                         // =====================================
 
-                        double tiempoEntreDespegues = double.NaN;
-
-                        if (precedente != null &&
-                            double.IsFinite(precedente.atot) &&
-                            double.IsFinite(seguidor.atot))
-                        {
-                            tiempoEntreDespegues =
-                                seguidor.atot - precedente.atot;
-                        }
+                        double tiempoEntreDespegues =
+                            CalcularIntervaloPasos05P3(
+                                avion,
+                                out double tiempoPasoPrecedente05,
+                                out double tiempoPasoSeguidor05);
 
                         // =====================================
                         // 6. RESULTADOS LoA
@@ -5164,9 +5174,9 @@ namespace GUI_ASTERIX
                                 ExportarResultadosP3.Indicador(
                                     avion.perdidaRadarTMA),
 
-                                ["Tiempo entre DEP s"] =
-                                ExportarResultadosP3.Numero(
-                                    tiempoEntreDespegues, 1),
+                                ["Tiempo entre pasos 0,5 NM s"] =
+                                    ExportarResultadosP3.Numero(
+                                        tiempoEntreDespegues, 3),
 
                                 ["Tiempo minimo estela TWR s"] =
                                 ExportarResultadosP3.Numero(
@@ -5320,6 +5330,14 @@ namespace GUI_ASTERIX
                         fila["Motivo salida TMA seguidor"] =
                             ExportarResultadosP3.Texto(motivoSalidaSeguidor);
 
+                        fila["Hora paso 0,5 NM precedente"] =
+                            ExportarResultadosP3.Hora(
+                                tiempoPasoPrecedente05);
+
+                        fila["Hora paso 0,5 NM seguidor"] =
+                            ExportarResultadosP3.Hora(
+                                tiempoPasoSeguidor05);
+
 
                         // Comprobar qué criterios de estela son aplicables
                         bool aplicaDistancia =
@@ -5378,7 +5396,7 @@ namespace GUI_ASTERIX
                             ExportarResultadosP3.Numero(
                                 avion.diferenciaAltitudPrimeraPerdidaEstelaTMA,
                                 6);
-                        
+
                         fila["Referencia diferencias verticales"] =
                             "ALTITUD DE PRESION: 1013,25 hPa";
 
@@ -5810,6 +5828,281 @@ namespace GUI_ASTERIX
                 avionesP3,
                 ListaMensajes.Count > 0,
                 MostrarPoligonosTHR);
+        }
+
+        private void inputsGeneralesToolStripMenuItem_Click(object sender, EventArgs e)
+        {
+            EstadisticasP3.MostrarInputsGenerales(this);
+        }
+
+        private void departuresConsecutivosToolStripMenuItem_Click(object sender, EventArgs e)
+        {
+            EstadisticasP3.MostrarDeparturesConsecutivos(
+        this,
+        avionesP3,
+        avion =>
+        {
+            if (BuscarCruce05P3(
+                avion,
+                out double tiempo,
+                out double x,
+                out double y))
+            {
+                return tiempo;
+            }
+
+            return double.NaN;
+        });
+        }
+
+        private void nADPToolStripMenuItem_Click(object sender, EventArgs e)
+        {
+            EstadisticasP3.MostrarEstadisticasNADP(
+        this,
+        avionesP3,
+        ObtenerTrayectoriaP3);
+        }
+
+        private void tHRToolStripMenuItem_Click(object sender, EventArgs e)
+        {
+            EstadisticasP3.MostrarEstadisticasTHR(
+        this,
+        avionesP3,
+        MostrarPoligonosTHR);
+        }
+
+        // ======================================================
+        // ESTADÍSTICAS VIRAJES 24L
+        // ======================================================
+
+        public static void MostrarEstadisticasVirajes24L(
+            IWin32Window ventana,
+            List<AvionSimulacion> aviones)
+        {
+            try
+            {
+                if (aviones == null ||
+                    !aviones.Any(a =>
+                        a?.planVuelo != null &&
+                        a.mensajesRadarP3 != null &&
+                        a.mensajesRadarP3.Count > 0 &&
+                        string.Equals(
+                            a.planVuelo.pistaDespegue?.Trim(),
+                            "24L",
+                            StringComparison.OrdinalIgnoreCase)))
+                {
+                    MessageBox.Show(
+                        ventana,
+                        "Primero carga los datos radar y " +
+                        "los planes de vuelo de la 24L.",
+                        "Estadísticas virajes 24L",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information);
+
+                    return;
+                }
+
+                // Reutilizar el mismo análisis que genera el CSV.
+                List<ResultadoViraje24L> resultados =
+                    AnalizadorVirajes24L.Analizar(aviones);
+
+                bool hayDuplicados = resultados
+                    .GroupBy(r => new
+                    {
+                        indicativo = (r.plan.indicativo ?? "")
+                            .Trim()
+                            .ToUpperInvariant(),
+
+                        atot = r.plan.atot,
+
+                        pista = (r.plan.pistaDespegue ?? "")
+                            .Trim()
+                            .ToUpperInvariant()
+                    })
+                    .Any(g => g.Count() > 1);
+
+                if (hayDuplicados)
+                {
+                    throw new InvalidOperationException(
+                        "Hay vuelos duplicados en el estudio de virajes. " +
+                        "Revisa las asignaciones.");
+                }
+
+                var texto = new StringBuilder();
+
+                texto.AppendLine("VIRAJES 24L");
+                texto.AppendLine();
+
+                texto.AppendLine(
+                    "Vuelos incluidos en el estudio: " +
+                    resultados.Count);
+
+                texto.AppendLine(
+                    "Con cambio HDG detectado: " +
+                    resultados.Count(r => r.cambioHDGDetectado));
+
+                texto.AppendLine();
+
+                var encontrados = resultados
+                    .Where(r =>
+                        string.Equals(
+                            r.plan.indicativo?.Trim(),
+                            "VLG2472",
+                            StringComparison.OrdinalIgnoreCase))
+                    .OrderBy(r => r.plan.atot)
+                    .ToList();
+
+                if (encontrados.Count == 0)
+                {
+                    texto.AppendLine(
+                        "VLG2472: NO ENCONTRADO EN EL ESTUDIO.");
+                }
+
+                foreach (ResultadoViraje24L resultado in encontrados)
+                {
+                    texto.AppendLine(
+                        "VLG2472 | ATOT: " +
+                        HoraEstadisticasVirajes(
+                            resultado.plan.atot));
+
+                    double hdgInicio =
+                        CalcularHDGInicioEstadisticas(resultado);
+
+                    texto.AppendLine(
+                        "HDG en inicio estimado del viraje: " +
+                        NumeroEstadisticasVirajes(hdgInicio) +
+                        "°");
+
+                    texto.AppendLine(
+                        "Hora inicio estimado: " +
+                        HoraEstadisticasVirajes(
+                            resultado.tiempoInicioEstimado));
+
+                    texto.AppendLine();
+
+                    texto.AppendLine(
+                        "HDG anterior: " +
+                        NumeroEstadisticasVirajes(
+                            resultado.hdgAnterior) +
+                        "° | " +
+                        HoraEstadisticasVirajes(
+                            resultado.tiempoAnterior));
+
+                    texto.AppendLine(
+                        "HDG de detección: " +
+                        NumeroEstadisticasVirajes(
+                            resultado.hdgDeteccion) +
+                        "° | " +
+                        HoraEstadisticasVirajes(
+                            resultado.tiempoDeteccion));
+
+                    texto.AppendLine(
+                        "Método del detector: " +
+                        resultado.metodo);
+
+                    texto.AppendLine(
+                        "Estado: " + resultado.estado);
+
+                    texto.AppendLine(
+                        "Observaciones: " +
+                        resultado.casosParticulares);
+
+                    texto.AppendLine();
+                }
+
+                texto.AppendLine(
+                    "El HDG de inicio es interpolado entre " +
+                    "las muestras anterior y de detección.");
+
+                MessageBox.Show(
+                    ventana,
+                    texto.ToString(),
+                    "Estadísticas virajes 24L",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Information);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(
+                    ventana,
+                    "No se han podido obtener las estadísticas " +
+                    "de virajes:\n" + ex.Message,
+                    "Estadísticas virajes 24L",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
+            }
+        }
+
+        private static double CalcularHDGInicioEstadisticas(
+            ResultadoViraje24L resultado)
+        {
+            if (!resultado.cambioHDGDetectado ||
+                !double.IsFinite(resultado.hdgAnterior) ||
+                !double.IsFinite(resultado.hdgDeteccion) ||
+                !double.IsFinite(resultado.tiempoAnterior) ||
+                !double.IsFinite(resultado.tiempoDeteccion) ||
+                !double.IsFinite(resultado.tiempoInicioEstimado))
+            {
+                return double.NaN;
+            }
+
+            double intervalo =
+                resultado.tiempoDeteccion -
+                resultado.tiempoAnterior;
+
+            if (intervalo <= 0 ||
+                intervalo > 12.5 ||
+                resultado.tiempoInicioEstimado <
+                    resultado.tiempoAnterior ||
+                resultado.tiempoInicioEstimado >
+                    resultado.tiempoDeteccion)
+            {
+                return double.NaN;
+            }
+
+            double fraccion =
+                (resultado.tiempoInicioEstimado -
+                 resultado.tiempoAnterior) / intervalo;
+
+            // Diferencia angular por el camino más corto.
+            // Por ejemplo: 359° → 1° equivale a +2°.
+            double cambio =
+                ((resultado.hdgDeteccion -
+                  resultado.hdgAnterior) % 360.0 +
+                 540.0) % 360.0 - 180.0;
+
+            double hdg =
+                resultado.hdgAnterior +
+                fraccion * cambio;
+
+            return (hdg % 360.0 + 360.0) % 360.0;
+        }
+
+        private static string NumeroEstadisticasVirajes(
+            double valor)
+        {
+            return double.IsFinite(valor)
+                ? valor.ToString(
+                    "F3",
+                    CultureInfo.GetCultureInfo("es-ES"))
+                : "NO DISPONIBLE";
+        }
+
+        private static string HoraEstadisticasVirajes(
+            double segundos)
+        {
+            if (!double.IsFinite(segundos) || segundos < 0)
+                return "NO DISPONIBLE";
+
+            return TimeSpan.FromSeconds(segundos)
+                .ToString(@"hh\:mm\:ss\.fff");
+        }
+
+        private void virajesToolStripMenuItem_Click(object sender, EventArgs e)
+        {
+            EstadisticasP3.MostrarEstadisticasVirajes24L(
+        this,
+        avionesP3);
         }
     }
 }

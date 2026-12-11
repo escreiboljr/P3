@@ -83,7 +83,7 @@ namespace P3
         private const double elevacionAerodromoFt = 14.0;
 
         public const double margenInicialSobreV2 = 10.0;
-        public const double umbralDiferenciaIAS = 40.0;
+        public const double umbralDiferenciaIAS = 25;
         public const double limiteIncrementoInicialKt = 25.0;
 
         private const int muestrasReferenciaIAS = 5;

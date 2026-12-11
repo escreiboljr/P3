@@ -31,7 +31,9 @@ namespace P3
             "Perdida operativa Radar TWR",
             "Perdida operativa Radar TMA",
 
-            "Tiempo entre DEP s",
+            "Hora paso 0,5 NM precedente",
+            "Hora paso 0,5 NM seguidor",
+            "Tiempo entre pasos 0,5 NM s",
             "Tiempo minimo estela TWR s",
 
             "Min distancia estela TWR NM",
