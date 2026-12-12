@@ -16,5 +16,6 @@
         public string pistaDespegue { get; set; } = "";
         public string sidDetectada { get; set; } = "-";
         public string grupoSID { get; set; } = "-";
+        public bool sidInferidaPorPuntos { get; set; } = false;
     }
 }

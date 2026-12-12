@@ -39,6 +39,11 @@ namespace P3
 
     public class ResultadoTHR
     {
+        public string origenQNH { get; set; } = "N/A";
+
+        public double qnhAnterior { get; set; } = double.NaN;
+
+        public double qnhPosterior { get; set; } = double.NaN;
         public PlanVueloP3 plan { get; set; } = new PlanVueloP3();
 
         public bool? pasaPorTHR { get; set; }
@@ -498,6 +503,7 @@ namespace P3
         // Si no es posible interpolar un dato, se admite una muestra
         // original próxima, identificándola expresamente en el CSV.
         private const double cercaniaMaximaDatoTHR = 4.5;
+        private const double cercaniaMaximaIASTHR = 6.0;
 
         public static List<ResultadoTHR> Analizar(
             IEnumerable<AvionSimulacion> aviones,
@@ -544,20 +550,26 @@ namespace P3
                     continue;
                 }
 
-                // Tramo radar asociado al vuelo, después del ATOT.
-                // No depende de la hora actual de reproducción.
-                var datos = (
+                // Todas las detecciones radar asociadas al vuelo.
+                var datosRadar = (
                     avion.mensajesRadarP3 ?? new List<Mensaje>())
                     .Where(m => m != null && m.categoria == 48)
                     .Select(m => m.tira)
                     .OfType<TiraDatosDecod048>()
                     .Where(d =>
                         double.IsFinite(d.TimeOfDay) &&
+                        d.TimeOfDay >= atot - 6.0)
+                    .OrderBy(d => d.TimeOfDay)
+                    .ToList();
+
+                // Detecciones utilizadas para calcular la trayectoria
+                // y confirmar el paso por el THR.
+                var datos = datosRadar
+                    .Where(d =>
                         d.TimeOfDay >= atot &&
                         d.CommACAScapability != null &&
                         (d.CommACAScapability.STAT == 0 ||
                          d.CommACAScapability.STAT == 2))
-                    .OrderBy(d => d.TimeOfDay)
                     .ToList();
 
                 var posiciones = new List<(
@@ -797,11 +809,44 @@ namespace P3
 
                 if (resultado.pasaPorTHR == true)
                 {
+                    // Seleccionar las detecciones útiles para obtener
+                    // IAS y altitud alrededor del paso por el THR.
+                    var datosMedidas = datosRadar
+                        .Where(d =>
+                        {
+                            if (d.CommACAScapability == null)
+                                return false;
+
+                            int stat = d.CommACAScapability.STAT;
+
+                            bool enVuelo =
+                                stat == 0 || stat == 2;
+
+                            bool enTierra =
+                                stat == 1 || stat == 3;
+
+                            // Mantener todas las muestras válidas
+                            // utilizadas anteriormente.
+                            if (enVuelo && d.TimeOfDay >= atot)
+                                return true;
+
+                            // Admitir muestras adicionales próximas
+                            // al instante que estamos estudiando.
+                            bool cercana =
+                                Math.Abs(
+                                    d.TimeOfDay -
+                                    resultado.tiempoPaso) <= huecoMaximoTHR;
+
+                            return cercana &&
+                                   d.TimeOfDay <= resultado.tiempoPaso &&
+                                   (enVuelo || enTierra);
+                        })
+                        .ToList();
                     resultado.giroPrevioSinPaso = false;
                     resultado.metodoGiroPrevio =
                         "NO APLICA: PASO POR FILTRO DETECTADO";
                     resultado.ias = EstimarDatoTHR(
-                        datos,
+                        datosMedidas,
                         d =>
                         {
                             double ias =
@@ -814,14 +859,15 @@ namespace P3
                         resultado.tiempoPaso,
                         out string metodoIAS,
                         out double tiempoIASAnterior,
-                        out double tiempoIASPosterior);
+                        out double tiempoIASPosterior,
+                        cercaniaMaximaIASTHR);
 
                     resultado.metodoIAS = metodoIAS;
                     resultado.tiempoIASAnterior = tiempoIASAnterior;
                     resultado.tiempoIASPosterior = tiempoIASPosterior;
 
                     resultado.altitudQNH = EstimarDatoTHR(
-                        datos,
+                        datosMedidas,
                         d => d.FL != null &&
                              d.FL.V == 0 &&
                              double.IsFinite(d.altitudQNHFt)
@@ -835,6 +881,59 @@ namespace P3
                     resultado.metodoAltitud = metodoAltitud;
                     resultado.tiempoAltitudAnterior = tiempoAltitudAnterior;
                     resultado.tiempoAltitudPosterior = tiempoAltitudPosterior;
+
+                    if (double.IsFinite(resultado.altitudQNH))
+                    {
+                        var muestrasAltitud = datosMedidas
+                            .Where(d =>
+                                d.FL != null &&
+                                d.FL.V == 0 &&
+                                double.IsFinite(d.altitudQNHFt))
+                            .GroupBy(d => d.TimeOfDay)
+                            .Select(g => g.First())
+                            .ToList();
+
+                        var anterior = muestrasAltitud
+                            .FirstOrDefault(d =>
+                                Math.Abs(
+                                    d.TimeOfDay -
+                                    tiempoAltitudAnterior) < 0.001);
+
+                        var posterior = muestrasAltitud
+                            .FirstOrDefault(d =>
+                                Math.Abs(
+                                    d.TimeOfDay -
+                                    tiempoAltitudPosterior) < 0.001);
+
+                        bool estimadoAnterior =
+                            anterior?.qnhEstimadoAeropuerto == true;
+
+                        bool estimadoPosterior =
+                            posterior?.qnhEstimadoAeropuerto == true;
+
+                        resultado.qnhAnterior =
+                            anterior?.qnhUtilizado ?? double.NaN;
+
+                        resultado.qnhPosterior =
+                            posterior?.qnhUtilizado ?? double.NaN;
+
+                        if (anterior == null || posterior == null)
+                        {
+                            resultado.origenQNH = "NO DETERMINABLE";
+                        }
+                        else if (estimadoAnterior && estimadoPosterior)
+                        {
+                            resultado.origenQNH = "ESTIMADO AEROPUERTO";
+                        }
+                        else if (estimadoAnterior || estimadoPosterior)
+                        {
+                            resultado.origenQNH = "COMBINADO";
+                        }
+                        else
+                        {
+                            resultado.origenQNH = "REFERENCIA ORIGINAL";
+                        }
+                    }
 
                     resultado.estado =
                         double.IsFinite(resultado.ias) &&
@@ -1124,7 +1223,8 @@ namespace P3
             double tiempo,
             out string metodo,
             out double tiempoAnterior,
-            out double tiempoPosterior)
+            out double tiempoPosterior,
+            double cercaniaMaxima = cercaniaMaximaDatoTHR)
         {
             metodo = "SIN DATO PROXIMO";
             tiempoAnterior = double.NaN;
@@ -1141,7 +1241,10 @@ namespace P3
                 .ToList();
 
             if (validos.Count == 0)
+            {
+                metodo = "SIN MUESTRAS VALIDAS";
                 return double.NaN;
+            }
 
             int siguiente = 0;
 
@@ -1149,6 +1252,19 @@ namespace P3
                    validos[siguiente].tiempo < tiempo)
             {
                 siguiente++;
+            }
+            // Guardar las muestras disponibles alrededor
+            // del instante, aunque no puedan utilizarse.
+            if (siguiente > 0)
+            {
+                tiempoAnterior =
+                    validos[siguiente - 1].tiempo;
+            }
+
+            if (siguiente < validos.Count)
+            {
+                tiempoPosterior =
+                    validos[siguiente].tiempo;
             }
 
             if (siguiente < validos.Count &&
@@ -1189,7 +1305,7 @@ namespace P3
                 .First();
 
             if (Math.Abs(cercano.tiempo - tiempo) <=
-                cercaniaMaximaDatoTHR)
+                cercaniaMaxima)
             {
                 metodo = "MUESTRA CERCANA";
                 tiempoAnterior = cercano.tiempo;
@@ -1197,7 +1313,8 @@ namespace P3
 
                 return cercano.valor;
             }
-
+            metodo =
+                "SIN DATO DENTRO DE TOLERANCIA TEMPORAL";
             return double.NaN;
         }
 
@@ -1255,6 +1372,10 @@ namespace P3
                 "Altitud QNH ft", "Metodo altitud",
                 "Hora altitud anterior", "Hora altitud posterior",
 
+                "Origen QNH",
+                "QNH anterior hPa",
+                "QNH posterior hPa",
+
                 "Giro previo sin paso",
                 "Metodo giro previo",
                 "Hora muestra anterior giro",
@@ -1309,6 +1430,10 @@ namespace P3
                     r.metodoIAS,
                     Hora(r.tiempoIASAnterior),
                     Hora(r.tiempoIASPosterior),
+
+                    r.origenQNH,
+                    Numero(r.qnhAnterior, 2),
+                    Numero(r.qnhPosterior, 2),
 
                     Numero(r.altitudQNH),
                     r.metodoAltitud,

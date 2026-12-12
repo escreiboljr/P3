@@ -4131,6 +4131,84 @@ namespace GUI_ASTERIX
             ReconstruirAviones(TiempoActual);
         }
 
+        private static string InferirSIDPorPuntosP3(
+    string pista,
+    string ruta)
+        {
+            // Permite reconocer tanto "DCT BL808"
+            // como expresiones del tipo "020(BL808)".
+
+            var familias = new HashSet<string>();
+
+            void Regla(string familia, string patron)
+            {
+                if (System.Text.RegularExpressions.Regex.IsMatch(
+                    ruta, patron))
+                {
+                    familias.Add(familia);
+                }
+            }
+
+            // =============================================
+            // PISTA 24L
+            // =============================================
+
+            if (pista == "24L")
+            {
+                // Puntos característicos de cada procedimiento.
+
+                Regla("LOTOS", @"\b(?:BL807|BL808)\b");
+
+                Regla("SENIA", @"\b(?:BL806|BL836)\b");
+
+                Regla("DALIN", @"\bBL812\b");
+
+                Regla("DIPES", @"\bBL813\b");
+
+                Regla("AGENA", @"\bBL827\b");
+
+                Regla("OLOXO", @"\bBL816\b");
+
+                // Secuencias probables observadas en los
+                // planes de vuelo del Excel.
+
+                // BL811 es compartido por AGENA y DIPES.
+                Regla("AGENA",
+                    @"\bBL811\b.*?\bBODEQ\b");
+
+                // BL809 es compartido por LARPA y DUNES.
+                Regla("LARPA",
+                    @"\bBL809\b.*?\b(?:TOLSO|POS)\b");
+
+                // BL814 es compartido por LOBAR y GRAUS.
+                Regla("LOBAR",
+                    @"\bBL814\b.*?\bLRD\b.*?\bDIRMU\b");
+            }
+
+            // =============================================
+            // PISTA 06R
+            // =============================================
+
+            else if (pista == "06R")
+            {
+                Regla("DALIN", @"\bFEVIK\b");
+
+                Regla("AGENA", @"\bSALON\b");
+
+                Regla("DIPES", @"\bBL706\b");
+
+                Regla("DUQQI", @"\bBL722\b");
+
+                Regla("LOBAR", @"\bBL714\b");
+            }
+
+            // Si hay varias SID posibles, no realizar
+            // una asignación arbitraria.
+
+            return familias.Count == 1
+                ? familias.Single()
+                : "";
+        }
 
         private void IdentificarSIDP3()
         {
@@ -4159,6 +4237,7 @@ namespace GUI_ASTERIX
             {
                 plan.sidDetectada = "-";
                 plan.grupoSID = "-";
+                plan.sidInferidaPorPuntos = false;
 
                 string pista = plan.pistaDespegue;
                 string ruta = plan.rutaSACTA?.ToUpperInvariant() ?? "";
@@ -4166,6 +4245,22 @@ namespace GUI_ASTERIX
                 // Solo analizar las pistas del P3
                 if (pista != "24L" && pista != "06R")
                     continue;
+
+                // Corregir SID LEBL1W cuando la ruta corresponde a LOBAR.
+                if (pista == "24L" &&
+                    string.Equals(
+                        plan.procDesp?.Trim(),
+                        "LEBL1W",
+                        StringComparison.OrdinalIgnoreCase) &&
+                    System.Text.RegularExpressions.Regex.IsMatch(
+                        ruta, @"\bLOBAR\b"))
+                {
+                    plan.sidDetectada = "LOBAR1C";
+                    plan.grupoSID = "G1";
+                    plan.sidInferidaPorPuntos = true;
+
+                    continue;
+                }
 
                 string[][] grupos = pista == "24L"
                     ? grupos24L
@@ -4224,14 +4319,26 @@ namespace GUI_ASTERIX
                                 c.punto != "VIBOK")
                     .ToList();
 
-                // Si no encontramos ningún punto, dejar SID sin identificar
-                if (candidatos.Count == 0)
-                    continue;
+                string puntoSID;
 
-                // Seleccionar el último punto candidato de la ruta
-                string puntoSID = candidatos
-                    .OrderBy(c => c.posicion)
-                    .Last().punto;
+                if (candidatos.Count > 0)
+                {
+                    puntoSID = candidatos
+                        .OrderBy(c => c.posicion)
+                        .Last().punto;
+                }
+                else
+                {
+                    puntoSID = InferirSIDPorPuntosP3(
+                        pista,
+                        ruta);
+
+                    if (string.IsNullOrEmpty(puntoSID))
+                        continue;
+
+                    // Marcar que se ha utilizado el nuevo procedimiento.
+                    plan.sidInferidaPorPuntos = true;
+                }
 
                 // 3. Determinar el grupo de la SID inferida
                 for (int i = 0; i < grupos.Length; i++)
@@ -6103,6 +6210,28 @@ namespace GUI_ASTERIX
             EstadisticasP3.MostrarEstadisticasVirajes24L(
         this,
         avionesP3);
+        }
+
+        private void csvSidsToolStripMenuItem_Click(object sender, EventArgs e)
+        {
+            ComprobacionesP3.ExportarComprobacionSID(
+        this,
+        planesVueloP3);
+        }
+
+        private void thrToolStripMenuItem1_Click(object sender, EventArgs e)
+        {
+            ComprobacionesP3.ExportarDiagnosticoTHR(
+        this,
+        avionesP3);
+        }
+
+        private void incumplimientoSeparacionToolStripMenuItem_Click(object sender, EventArgs e)
+        {
+            ComprobacionesP3.MostrarIncumplimientosP3(
+                this,
+                avionesP3,
+                resultadosLoAP3);
         }
     }
 }

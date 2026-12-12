@@ -51,18 +51,54 @@ namespace GUI_ASTERIX
                     ? "Longitud: " + avion.longitud.ToString("0.0000")
                     : "Longitud: N/A";
 
-                string referenciaAltitud =
-                      double.IsFinite(avion.qnhUtilizado) &&
-                      double.IsFinite(avion.altitudQNHFt)
-                          ? " (ref. QNH/BPS)"
-                          : " (presión)";
+                // Obtener el último mensaje radar disponible.
+                var radar = avion.ultimoMensajeCAT48?.tira
+                    as TiraDatosDecod048;
 
-                labelAltitud.Text = double.IsFinite(avion.altitud)
-                    ? "Altitud: " +
-                      avion.altitud.ToString("0.##") +
-                      " ft" +
-                      referenciaAltitud
-                    : "Altitud: N/A";
+                string FormatoDato(double valor)
+                {
+                    return double.IsFinite(valor)
+                        ? valor.ToString("0.##")
+                        : "N/A";
+                }
+
+                if (categoriaSeleccionada == 48 && radar != null)
+                {
+                    bool flValido =
+                        radar.FL != null &&
+                        radar.FL.V == 0;
+
+                    double altPresion = flValido
+                        ? radar.altitudPresionFt
+                        : double.NaN;
+
+                    double altQNH = flValido
+                        ? radar.altitudQNHFt
+                        : double.NaN;
+
+                    labelAltitud.Text =
+                        "Altitud presión: " +
+                        FormatoDato(altPresion) + " ft" +
+
+                        "\nAltitud QNH: " +
+                        FormatoDato(altQNH) + " ft" +
+
+                        "\nQNH: " +
+                        FormatoDato(radar.qnhUtilizado) + " hPa" +
+
+                        (radar.qnhEstimadoAeropuerto
+                            ? " (estimado)"
+                            : "");
+                }
+                else
+                {
+                    labelAltitud.Text =
+                        "Altitud presión: " +
+                        FormatoDato(avion.altitudPresionFt) + " ft" +
+
+                        "\nAltitud QNH: " +
+                        FormatoDato(avion.altitudQNHFt) + " ft";
+                }
 
                 // VUELO
                 labelFL.Text = !double.IsNaN(avion.flightLevel)
@@ -101,9 +137,41 @@ namespace GUI_ASTERIX
                     ? "Última detección ADS-B: " +
                       TimeSpan.FromSeconds(avion.ultimoTiempoADSB).ToString(@"hh\:mm\:ss")
                     : "Última detección ADS-B: N/A";
-                labelVelocidad.Text = !double.IsNaN(avion.velocidad)
-                    ? "Velocidad: " + avion.velocidad.ToString("0.##") + " kt"
-                    : "Velocidad: N/A";
+                if (categoriaSeleccionada == 48 && radar != null)
+                {
+                    double ias =
+                        radar.ModeS?.BDS60?.IAS ?? double.NaN;
+
+                    if (!double.IsFinite(ias) || ias <= 0)
+                        ias = double.NaN;
+
+                    double gs =
+                        radar.tieneTrackVelocity &&
+                        radar.TrckVelPolRepr != null &&
+                        radar.TrckVelPolRepr.Count > 0
+                            ? radar.TrckVelPolRepr[0]
+                            : double.NaN;
+
+                    string horaMedida =
+                        double.IsFinite(radar.TimeOfDay) &&
+                        radar.TimeOfDay >= 0
+                            ? TimeSpan.FromSeconds(radar.TimeOfDay)
+                                .ToString(@"hh\:mm\:ss\.fff")
+                            : "N/A";
+
+                    labelVelocidad.Text =
+                        "GS: " + FormatoDato(gs) + " kt" +
+
+                        "\nIAS: " + FormatoDato(ias) + " kt" +
+
+                        "\nHora medida: " + horaMedida;
+                }
+                else
+                {
+                    labelVelocidad.Text =
+                        "GS: " +
+                        FormatoDato(avion.velocidad) + " kt";
+                }
 
                 labelEstadoVuelo.Text = !string.IsNullOrWhiteSpace(avion.estadoVuelo)
                     ? "Estado: " + avion.estadoVuelo
@@ -131,6 +199,7 @@ namespace GUI_ASTERIX
                 labelUltimoTiempo.Text = "Última detección: N/A";
                 labelUltimoTiempoRadar.Text = "Última detección Radar: N/A";
                 labelUltimoTiempoADSB.Text = "Última detección ADS-B: N/A";
+                labelVelocidad.Text = "Velocidad: N/A";
             }
         }
 

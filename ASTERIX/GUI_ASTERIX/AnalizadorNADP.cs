@@ -28,6 +28,16 @@ namespace P3
             double.IsFinite(tiempoNivel)
                 ? tiempoIAS - tiempoNivel
                 : double.NaN;
+        public double iasEnNivel { get; set; } = double.NaN;
+
+        public string metodoIASEnNivel { get; set; } =
+            "NO DISPONIBLE";
+
+        public double tiempoIASNivelAnterior { get; set; } =
+            double.NaN;
+
+        public double tiempoIASNivelPosterior { get; set; } =
+            double.NaN;
     }
 
     public class ResultadoNADP
@@ -74,8 +84,11 @@ namespace P3
 
     public static class AnalizadorNADP
     {
+        private const double huecoMaximoIASEstadisticas = 20.0;
         public const string versionMetodo =
     "NADP_VENTANAS_AAL_1";
+        private const double margenAntesATOT = 30;
+        private const double cercaniaMaximaIASNivel = 6.0;
 
         private const double huecoMaximoSegundos = 12.5;
         private const double esperaMaximaIAS = 12.5;
@@ -140,7 +153,7 @@ namespace P3
                     .OfType<TiraDatosDecod048>()
                     .Where(d =>
                         double.IsFinite(d.TimeOfDay) &&
-                        d.TimeOfDay >= atot &&
+                        d.TimeOfDay >= atot - margenAntesATOT &&
                         d.TimeOfDay < 86400 &&
 
                         d.FL != null &&
@@ -153,7 +166,7 @@ namespace P3
 
                         double.IsFinite(d.altitudQNHFt) &&
                         AlturaAAL(d) >= 0 &&
-                        AlturaAAL(d) <= 6000)
+                        AlturaAAL(d) <= 6000 && (d.TimeOfDay >= atot || AlturaAAL(d) <= 1500))
 
                     // Una misma hora no cuenta como varias muestras.
                     .GroupBy(d => d.TimeOfDay)
@@ -236,6 +249,8 @@ namespace P3
             resultado.altitudNivel =
                 alturaObjetivoAAL + elevacionAerodromoFt;
 
+            CalcularIASEnNivel(datos, resultado);
+
             // Buscar la primera IAS real disponible desde el cruce.
             // Los datos ya llegan ordenados cronológicamente.
             foreach (var deteccion in datos)
@@ -289,6 +304,10 @@ namespace P3
                 "Altitud deteccion nivel800 ft",
                 "Retardo IAS800 s",
                 "Estado800",
+                "IAS en nivel800 kt",
+                "Metodo IAS en nivel800",
+                "Hora IAS anterior nivel800",
+                "Hora IAS posterior nivel800",
 
                 "IAS3000 kt",
                 "Hora IAS3000",
@@ -297,6 +316,10 @@ namespace P3
                 "Altitud deteccion nivel3000 ft",
                 "Retardo IAS3000 s",
                 "Estado3000",
+                "IAS en nivel3000 kt",
+                "Metodo IAS en nivel3000",
+                "Hora IAS anterior nivel3000",
+                "Hora IAS posterior nivel3000",
 
                 "IAS base 5 muestras desde 800 kt",
                 "V2 adoptada kt",
@@ -449,6 +472,18 @@ namespace P3
 
             valores.Add(ExportarResultadosP3.Numero(nivel.retardoIAS));
             valores.Add(nivel.estado);
+            valores.Add(
+    ExportarResultadosP3.Numero(nivel.iasEnNivel));
+
+            valores.Add(nivel.metodoIASEnNivel);
+
+            valores.Add(
+                ExportarResultadosP3.Hora(
+                    nivel.tiempoIASNivelAnterior));
+
+            valores.Add(
+                ExportarResultadosP3.Hora(
+                    nivel.tiempoIASNivelPosterior));
         }
 
         private static void EscribirFila(
@@ -808,6 +843,132 @@ namespace P3
                 ? (ordenados[centro - 1] + ordenados[centro]) / 2.0
                 : ordenados[centro];
         }
+
+
+        private static void CalcularIASEnNivel(
+            List<TiraDatosDecod048> datos,
+            NivelNADP resultado)
+        {
+            double tiempo = resultado.tiempoNivel;
+
+            if (!double.IsFinite(tiempo))
+                return;
+
+            var validas = datos
+                .Where(d =>
+                    double.IsFinite(d.TimeOfDay) &&
+                    double.IsFinite(ObtenerIAS(d)))
+                .GroupBy(d => d.TimeOfDay)
+                .Select(g => g.First())
+                .OrderBy(d => d.TimeOfDay)
+                .ToList();
+
+            if (validas.Count == 0)
+            {
+                resultado.metodoIASEnNivel =
+                    "SIN IAS DISPONIBLES";
+
+                return;
+            }
+
+            // Localizar la muestra más próxima.
+            var cercana = validas
+                .OrderBy(d =>
+                    Math.Abs(d.TimeOfDay - tiempo))
+                .First();
+
+            double distanciaTemporal =
+                Math.Abs(cercana.TimeOfDay - tiempo);
+
+            // 1. Coincidencia con una detección original.
+            if (distanciaTemporal < 0.001)
+            {
+                resultado.iasEnNivel =
+                    ObtenerIAS(cercana);
+
+                resultado.tiempoIASNivelAnterior =
+                    cercana.TimeOfDay;
+
+                resultado.tiempoIASNivelPosterior =
+                    cercana.TimeOfDay;
+
+                resultado.metodoIASEnNivel =
+                    "MUESTRA ORIGINAL";
+
+                return;
+            }
+
+            // 2. Buscar medidas a ambos lados del nivel.
+            var anterior = validas.LastOrDefault(d =>
+                d.TimeOfDay < tiempo);
+
+            var posterior = validas.FirstOrDefault(d =>
+                d.TimeOfDay > tiempo);
+
+            resultado.tiempoIASNivelAnterior =
+                anterior?.TimeOfDay ?? double.NaN;
+
+            resultado.tiempoIASNivelPosterior =
+                posterior?.TimeOfDay ?? double.NaN;
+
+            if (anterior != null && posterior != null)
+            {
+                double intervalo =
+                    posterior.TimeOfDay -
+                    anterior.TimeOfDay;
+
+                // Interpolación con un máximo de 12,5 segundos
+                // entre las dos muestras.
+                if (intervalo > 0 &&
+                    intervalo <= huecoMaximoIASEstadisticas)
+                {
+                    double fraccion =
+                        (tiempo - anterior.TimeOfDay) /
+                        intervalo;
+
+                    double iasAnterior =
+                        ObtenerIAS(anterior);
+
+                    double iasPosterior =
+                        ObtenerIAS(posterior);
+
+                    resultado.iasEnNivel =
+                        iasAnterior +
+                        fraccion *
+                        (iasPosterior - iasAnterior);
+
+                    resultado.metodoIASEnNivel =
+                        intervalo <= huecoMaximoSegundos
+                            ? "INTERPOLACION LINEAL"
+                            : "INTERPOLACION BAJA PRECISION";
+
+                    return;
+                }
+            }
+
+            // 3. Si no podemos interpolar, admitir una
+            // muestra próxima como aproximación.
+            if (distanciaTemporal <= cercaniaMaximaIASNivel)
+            {
+                resultado.iasEnNivel =
+                    ObtenerIAS(cercana);
+
+                resultado.tiempoIASNivelAnterior =
+                    cercana.TimeOfDay;
+
+                resultado.tiempoIASNivelPosterior =
+                    cercana.TimeOfDay;
+
+                resultado.metodoIASEnNivel =
+                    "MUESTRA CERCANA";
+
+                return;
+            }
+
+            resultado.metodoIASEnNivel =
+                "IAS DEMASIADO ALEJADA DEL NIVEL";
+        }
+
 
         private static double TiempoHastaVelocidad(
     List<TiraDatosDecod048> muestras,

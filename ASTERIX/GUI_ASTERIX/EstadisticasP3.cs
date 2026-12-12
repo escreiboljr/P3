@@ -1419,14 +1419,24 @@ namespace GUI_ASTERIX
                     resultados.Count);
 
                 texto.AppendLine(
-                    "Con IAS800 disponible: " +
+                    "Con cruce de 800 ft: " +
                     resultados.Count(r =>
-                        double.IsFinite(r.nivel800.ias)));
+                        double.IsFinite(r.nivel800.tiempoNivel)));
 
                 texto.AppendLine(
-                    "Con IAS3000 disponible: " +
+                    "Con IAS800 estimada: " +
                     resultados.Count(r =>
-                        double.IsFinite(r.nivel3000.ias)));
+                        double.IsFinite(r.nivel800.iasEnNivel)));
+
+                texto.AppendLine(
+                    "Con cruce de 3000 ft: " +
+                    resultados.Count(r =>
+                        double.IsFinite(r.nivel3000.tiempoNivel)));
+
+                texto.AppendLine(
+                    "Con IAS3000 estimada: " +
+                    resultados.Count(r =>
+                        double.IsFinite(r.nivel3000.iasEnNivel)));
 
                 texto.AppendLine();
 
@@ -1470,12 +1480,38 @@ namespace GUI_ASTERIX
                 texto.AppendLine(
                     "Media IAS a 800 ft: " +
                     MediaIASEstadisticasNADP(
-                        resultados.Select(r => r.nivel800.ias)));
+                        resultados.Select(r =>
+                            r.nivel800.iasEnNivel)));
 
                 texto.AppendLine(
                     "Media IAS a 3000 ft: " +
                     MediaIASEstadisticasNADP(
-                        resultados.Select(r => r.nivel3000.ias)));
+                        resultados.Select(r =>
+                            r.nivel3000.iasEnNivel)));
+
+                var vuelosCompletos = resultados
+                    .Where(r =>
+                        double.IsFinite(r.nivel800.iasEnNivel) &&
+                        double.IsFinite(r.nivel3000.iasEnNivel))
+                    .ToList();
+
+                texto.AppendLine();
+
+                texto.AppendLine(
+                    "Vuelos con ambas IAS: " +
+                    vuelosCompletos.Count);
+
+                texto.AppendLine(
+                    "Media IAS800 (mismos vuelos): " +
+                    MediaIASEstadisticasNADP(
+                        vuelosCompletos.Select(r =>
+                            r.nivel800.iasEnNivel)));
+
+                texto.AppendLine(
+                    "Media IAS3000 (mismos vuelos): " +
+                    MediaIASEstadisticasNADP(
+                        vuelosCompletos.Select(r =>
+                            r.nivel3000.iasEnNivel)));
 
                 texto.AppendLine();
                 texto.AppendLine(
@@ -1485,7 +1521,8 @@ namespace GUI_ASTERIX
                     "Altitudes consultadas: corregidas por QNH.");
 
                 texto.AppendLine(
-                    "IAS de nivel: primera muestra real desde el cruce.");
+                    "IAS de nivel: original, interpolada hasta 20 s " +
+                    "o muestra cercana hasta 6 s.");
 
                 MessageBox.Show(
                     ventana,
@@ -1547,9 +1584,9 @@ namespace GUI_ASTERIX
         }
 
         private static void AñadirNivelNADPEstadisticas(
-            StringBuilder texto,
-            List<ResultadoNADP> resultados,
-            string indicativo)
+    StringBuilder texto,
+    List<ResultadoNADP> resultados,
+    string indicativo)
         {
             var encontrados = resultados
                 .Where(r =>
@@ -1580,24 +1617,51 @@ namespace GUI_ASTERIX
                     HoraEstadisticasNADP(resultado.plan.atot));
 
                 texto.AppendLine(
-                    "IAS800: " +
-                    NumeroEstadisticasNADP(nivel.ias) +
-                    " kt");
-
-                texto.AppendLine(
                     "Hora cruce 800 ft: " +
                     HoraEstadisticasNADP(nivel.tiempoNivel));
 
                 texto.AppendLine(
-                    "Timestamp muestra IAS800: " +
+                    "IAS en nivel800: " +
+                    NumeroEstadisticasNADP(nivel.iasEnNivel) +
+                    " kt");
+
+                texto.AppendLine(
+                    "Método IAS800: " +
+                    nivel.metodoIASEnNivel);
+
+                if (double.IsFinite(nivel.iasEnNivel))
+                {
+                    texto.AppendLine(
+                        "Hora IAS anterior: " +
+                        HoraEstadisticasNADP(
+                            nivel.tiempoIASNivelAnterior));
+
+                    texto.AppendLine(
+                        "Hora IAS posterior: " +
+                        HoraEstadisticasNADP(
+                            nivel.tiempoIASNivelPosterior));
+                }
+
+                texto.AppendLine(
+                    "Primera IAS real posterior: " +
+                    NumeroEstadisticasNADP(nivel.ias) +
+                    " kt");
+
+                texto.AppendLine(
+                    "Timestamp muestra IAS posterior: " +
                     HoraEstadisticasNADP(nivel.tiempoIAS));
 
                 texto.AppendLine(
-                    "Retardo IAS respecto al cruce: " +
+                    "Altitud muestra IAS posterior: " +
+                    NumeroEstadisticasNADP(nivel.altitudIAS) +
+                    " ft QNH");
+
+                texto.AppendLine(
+                    "Retardo respecto al cruce: " +
                     NumeroEstadisticasNADP(nivel.retardoIAS) +
                     " s");
 
-                if (!double.IsFinite(nivel.ias))
+                if (!double.IsFinite(nivel.iasEnNivel))
                 {
                     texto.AppendLine(
                         "Estado: " + nivel.estado);

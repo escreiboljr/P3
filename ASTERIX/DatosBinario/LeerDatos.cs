@@ -57,7 +57,12 @@ namespace Archvios
 
             progreso?.Report(100);
 
-            return NormalizarYOrdenarTiempos(listaTiras);
+            var mensajesOrdenados =
+    NormalizarYOrdenarTiempos(listaTiras);
+
+            CompletarQNHDesdeAeropuerto(mensajesOrdenados);
+
+            return mensajesOrdenados;
         }
 
         private void ProcesarMensajes(Queue<byte> cola, List<Mensaje> listaTiras)
@@ -231,7 +236,12 @@ namespace Archvios
 
             progreso?.Report(100);
 
-            return NormalizarYOrdenarTiempos(resultado);
+            var mensajesOrdenados =
+                NormalizarYOrdenarTiempos(resultado);
+
+            CompletarQNHDesdeAeropuerto(mensajesOrdenados);
+
+            return mensajesOrdenados;
         }
 
         private static double ObtenerTiempo(Mensaje mensaje)
@@ -1116,5 +1126,150 @@ namespace Archvios
                 td.altitudPresionFt +
                 (qnh - 1013.25) * 30.0;
         }
+
+        private static double MedianaQNH(IEnumerable<double> valores)
+        {
+            var ordenados = valores
+                .Where(double.IsFinite)
+                .OrderBy(v => v)
+                .ToArray();
+
+            if (ordenados.Length == 0)
+                return double.NaN;
+
+            int centro = ordenados.Length / 2;
+
+            if (ordenados.Length % 2 != 0)
+                return ordenados[centro];
+
+            return (ordenados[centro - 1] +
+                    ordenados[centro]) / 2.0;
+        }
+
+        private static void CompletarQNHDesdeAeropuerto(
+            List<Mensaje> mensajes)
+        {
+            const double intervaloSegundos = 300.0;
+            const int minimoAeronaves = 3;
+
+            // Recuperar las detecciones CAT48.
+            var radar = mensajes
+                .Where(m => m != null && m.categoria == 48)
+                .Select(m => m.tira)
+                .OfType<TiraDatosDecod048>()
+                .Where(d => double.IsFinite(d.TimeOfDay) &&
+                            d.TimeOfDay >= 0)
+                .ToList();
+
+            // Seleccionar aeronaves en tierra dentro del
+            // entorno del aeropuerto de Barcelona.
+            var referencias = radar
+                .Where(d =>
+                    d.CommACAScapability != null &&
+                    (d.CommACAScapability.STAT == 1 ||
+                     d.CommACAScapability.STAT == 3) &&
+
+                    d.PositionCorrectedLatLonAlt != null &&
+                    d.PositionCorrectedLatLonAlt.Count >= 2 &&
+
+                    d.PositionCorrectedLatLonAlt[0] >= 41.26 &&
+                    d.PositionCorrectedLatLonAlt[0] <= 41.32 &&
+                    d.PositionCorrectedLatLonAlt[1] >= 2.04 &&
+                    d.PositionCorrectedLatLonAlt[1] <= 2.12 &&
+
+                    d.FL != null &&
+                    d.FL.V == 0 &&
+
+                    double.IsFinite(d.altitudPresionFt) &&
+                    Math.Abs(d.altitudPresionFt) <= 200 &&
+
+                    d.TrckStatus.CNF == 0 &&
+
+                    !string.IsNullOrWhiteSpace(d.AircrftAddrs) &&
+                    d.AircrftAddrs != "-1" &&
+                    d.AircrftAddrs != "-" &&
+                    d.AircrftAddrs != "000000" &&
+
+                    double.IsFinite(d.BPS) &&
+                    d.BPS >= 950 &&
+                    d.BPS <= 1050)
+                .GroupBy(d =>
+                    (long)Math.Floor(
+                        d.TimeOfDay / intervaloSegundos));
+
+            var qnhPorIntervalo =
+                new Dictionary<long, double>();
+
+            foreach (var intervalo in referencias)
+            {
+                // Cada aeronave aporta un único valor.
+                // Evitamos que una aeronave estacionada
+                // durante mucho tiempo domine el cálculo.
+                var presiones = intervalo
+                    .GroupBy(
+                        d => d.AircrftAddrs,
+                        StringComparer.OrdinalIgnoreCase)
+                    .Select(g =>
+                        MedianaQNH(g.Select(d => d.BPS)))
+                    .Where(double.IsFinite)
+                    .ToList();
+
+                if (presiones.Count < minimoAeronaves)
+                    continue;
+
+                double referencia = MedianaQNH(presiones);
+
+                // Comprobar que al menos dos tercios de las
+                // aeronaves coinciden aproximadamente.
+                var compatibles = presiones
+                    .Where(p =>
+                        Math.Abs(p - referencia) <= 1.0)
+                    .ToList();
+
+                if (compatibles.Count < minimoAeronaves ||
+                    compatibles.Count * 3 < presiones.Count * 2)
+                {
+                    continue;
+                }
+
+                qnhPorIntervalo[intervalo.Key] =
+                    MedianaQNH(compatibles);
+            }
+
+            // Completar únicamente las altitudes que
+            // no pudieron corregirse anteriormente.
+            foreach (var dato in radar)
+            {
+                if (double.IsFinite(dato.altitudQNHFt))
+                    continue;
+
+                if (dato.FL == null ||
+                    dato.FL.V != 0 ||
+                    !double.IsFinite(dato.altitudPresionFt) ||
+                    dato.altitudPresionFt >= 6000)
+                {
+                    continue;
+                }
+
+                long intervalo = (long)Math.Floor(
+                    dato.TimeOfDay / intervaloSegundos);
+
+                if (!qnhPorIntervalo.TryGetValue(
+                    intervalo, out double qnh))
+                {
+                    continue;
+                }
+
+                dato.qnhUtilizado = qnh;
+
+                // Mantener la fórmula utilizada en el proyecto.
+                dato.altitudQNHFt =
+                    dato.altitudPresionFt +
+                    (qnh - 1013.25) * 30.0;
+
+                dato.qnhEstimadoAeropuerto = true;
+            }
+        }
+
     }
 }

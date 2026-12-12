@@ -10,6 +10,7 @@ namespace DatosDecod
 {
     public class TiraDatosDecod048
     {
+        public bool qnhEstimadoAeropuerto { get; set; } = false;
         public List<byte> DataSourceID { get; set; }
         public double TimeOfDay { get; set; }
         public TargetReportDescriptor TargetRep { get; set; }
