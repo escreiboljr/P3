@@ -15,9 +15,73 @@ namespace P3
 {
     public class ResultadoViraje24L
     {
+        // ==========================================
+        // FINAL DEL VIRAJE
+        // ==========================================
+
+        public bool finVirajeDetectado { get; set; }
+
+        public double hdgFinal { get; set; } =
+            double.NaN;
+
+        public double tiempoFinViraje { get; set; } =
+            double.NaN;
+
+        public double altitudFinViraje { get; set; } =
+            double.NaN;
+
+        public double latitudFinViraje { get; set; } =
+            double.NaN;
+
+        public double longitudFinViraje { get; set; } =
+            double.NaN;
+
+        public double variacionHDGFinal { get; set; } =
+            double.NaN;
+
+        public double duracionViraje =>
+            tiempoFinViraje - tiempoInicioEstimado;
+
+        public double giroTotal { get; set; } =
+            double.NaN;
+        // ==========================================
+        // HEADING EN EL INICIO DEL VIRAJE
+        // ==========================================
+
+        public double hdgInicio { get; set; } =
+            double.NaN;
+
+        public double tiempoHDGInicio { get; set; } =
+            double.NaN;
+
+        // ==========================================
+        // HEADING A PARTIR DE 500 FT
+        // ==========================================
+
+        public double hdg500ft { get; set; } =
+            double.NaN;
+
+        public double tiempoHDG500ft { get; set; } =
+            double.NaN;
+
+        public double altitud500ft { get; set; } =
+            double.NaN;
         public PlanVueloP3 plan { get; set; } = new PlanVueloP3();
 
         public bool cambioHDGDetectado { get; set; }
+        public bool giroDetectado { get; set; }
+
+        public int muestrasRA { get; set; }
+
+        public int muestrasPosicion { get; set; }
+
+        public double raInicio { get; set; } =
+            double.NaN;
+
+        public double direccionTrayectoria { get; set; } =
+            double.NaN;
+
+        public bool giroYaIniciado { get; set; }
         public bool? alabeoCompatible { get; set; }
 
         public string estado { get; set; } = "SIN ANALIZAR";
@@ -139,6 +203,21 @@ namespace P3
 
     public static class AnalizadorVirajes24L
     {
+        // ==========================================
+        // DETECCION DEL FINAL DEL VIRAJE
+        // ==========================================
+
+        private const int muestrasEstabilidadHDG = 4;
+
+        private const double toleranciaEstabilidadHDG = 2.0;
+
+        private const double headingFinalMinimo = 160.0;
+
+        private const double headingFinalMaximo = 205.0;
+
+        private const double duracionMinimaEstabilidad = 11.0;
+
+        private const double duracionMaximaEstabilidad = 17.0;
         // Tolerancia del detector, no límite oficial de alabeo.
         private const double alabeoNiveladoMaximo = 1.0;
 
@@ -169,12 +248,13 @@ namespace P3
         private const double intervaloInicioPreciso = 4.5;
 
         public static List<ResultadoViraje24L> Analizar(
-            IEnumerable<AvionSimulacion> aviones)
+    IEnumerable<AvionSimulacion> aviones)
         {
             ArgumentNullException.ThrowIfNull(aviones);
 
             var resultados = new List<ResultadoViraje24L>();
-            var proyeccionRadial = CrearProyeccionVirajes();
+
+            var proyeccion = CrearProyeccionVirajes();
 
             var vuelos = aviones
                 .Where(a =>
@@ -190,513 +270,854 @@ namespace P3
             {
                 var resultado = new ResultadoViraje24L
                 {
-                    plan = avion.planVuelo
+                    plan = avion.planVuelo,
+                    estado = "SIN DATOS",
+                    metodo = "N/A"
                 };
 
                 resultados.Add(resultado);
-                // Independiente de que se consiga detectar el inicio del giro.
+
+                // Mantener el estudio del radial 234.
+
                 ComprobarCruceRadial234(
                     avion,
                     resultado,
-                    proyeccionRadial);
+                    proyeccion);
 
                 double atot = avion.planVuelo.atot;
 
-                if (!double.IsFinite(atot) || atot < 0)
+                if (!double.IsFinite(atot) ||
+                    atot < 0 ||
+                    atot >= 86400)
                 {
-                    resultado.estado = "ATOT NO VALIDO";
                     continue;
                 }
 
-                // Conservar muestras originales.
-                // No interpolar para confirmar HDG ni RA.
+                // Obtener detecciones originales en vuelo.
+
                 var datos = (
-                    avion.mensajesRadarP3 ?? new List<Mensaje>())
-                    .Where(m => m != null && m.categoria == 48)
+                    avion.mensajesRadarP3 ??
+                    new List<Mensaje>())
+
+                    .Where(m =>
+                        m != null &&
+                        m.categoria == 48)
+
                     .Select(m => m.tira)
+
                     .OfType<TiraDatosDecod048>()
+
                     .Where(d =>
                         double.IsFinite(d.TimeOfDay) &&
                         d.TimeOfDay >= atot &&
-                        d.TimeOfDay <=
-                            atot + ventanaBusqueda + ventanaApoyoRA &&
+                        d.TimeOfDay <= atot + ventanaBusqueda &&
+
                         d.CommACAScapability != null &&
+
                         (d.CommACAScapability.STAT == 0 ||
                          d.CommACAScapability.STAT == 2))
-                    .GroupBy(d => d.TimeOfDay)
-                    .Select(g => g
-                        .OrderByDescending(d =>
-                            (double.IsFinite(ObtenerHDG(d)) ? 2 : 0) +
-                            (double.IsFinite(ObtenerRA(d)) ? 1 : 0))
-                        .First())
+
                     .OrderBy(d => d.TimeOfDay)
                     .ToList();
 
                 resultado.muestrasRadar = datos.Count;
 
-                var datosHDG = datos
-                    .Where(d =>
-                        d.TimeOfDay <= atot + ventanaBusqueda &&
-                        double.IsFinite(ObtenerHDG(d)))
-                    .ToList();
+                resultado.muestrasHDG = datos.Count(d =>
+                    double.IsFinite(ObtenerHDG(d)));
 
-                resultado.muestrasHDG = datosHDG.Count;
+                resultado.muestrasRA = datos.Count(d =>
+                    double.IsFinite(ObtenerRA(d)));
 
-                if (datosHDG.Count < 3)
+                resultado.muestrasPosicion = datos.Count(d =>
+                    TienePosicion(d));
+
+                // ==========================================
+                // PRIORIDAD 1: CAMBIO DE HEADING
+                // ==========================================
+
+                DetectarGiroHDG(datos, resultado);
+
+                // ==========================================
+                // PRIORIDAD 2: ALABEO
+                // ==========================================
+
+                if (!resultado.giroDetectado)
                 {
-                    resultado.estado =
-                        "MENOS DE 3 OBSERVACIONES HDG VALIDAS";
+                    DetectarGiroRA(datos, resultado);
+                }
+
+                // ==========================================
+                // PRIORIDAD 3: TRAYECTORIA RADAR
+                // ==========================================
+
+                if (!resultado.giroDetectado)
+                {
+                    DetectarGiroPosicion(datos, resultado);
+                }
+
+                // ==========================================
+                // RESULTADO FINAL
+                // ==========================================
+
+                // Comprobar los 500 ft independientemente
+                // del método de detección del viraje.
+
+                ObtenerHDG500ft(datos, resultado);
+                if (!resultado.giroDetectado)
+                {
+                    resultado.estado = "SIN DATOS";
+
+                    resultado.casosParticulares =
+                        "SIN INFORMACION SUFICIENTE";
+
                     continue;
                 }
 
-                double referencia = ObtenerHDG(datosHDG[0]);
-                resultado.hdgReferencia = referencia;
+                resultado.estado = "GIRO DETECTADO";
 
-                // Mantener el rechazo original de referencias
-                // claramente alejadas del rumbo de pista.
-                if (Math.Abs(DiferenciaAngular(
-                    rumboPistaMagnetico,
-                    referencia)) > desviacionMaximaReferencia)
-                {
-                    resultado.estado =
-                        "SIN REFERENCIA INICIAL PROXIMA AL RUMBO DE PISTA";
-                    continue;
-                }
+                // Corregir detecciones tardías del viraje.
 
-                bool hayHuecos = false;
+                CorregirInicioViraje(
+                    datos,
+                    resultado);
+                // Obtener el HDG correspondiente al punto
+                // definitivo de inicio del viraje.
 
-                for (int i = 1; i < datosHDG.Count - 1; i++)
-                {
-                    var anterior = datosHDG[i - 1];
-                    var actual = datosHDG[i];
-                    var siguiente = datosHDG[i + 1];
+                ObtenerHDGInicio(
+                    datos,
+                    resultado);
 
-                    double dt1 =
-                        actual.TimeOfDay - anterior.TimeOfDay;
+                // Obtener el heading estabilizado
+                // después del primer viraje.
 
-                    double dt2 =
-                        siguiente.TimeOfDay - actual.TimeOfDay;
+                DetectarFinViraje(
+                    datos,
+                    resultado);
 
-                    if (dt1 <= 0 ||
-                        dt1 > huecoMaximoHDG ||
-                        dt2 < 2.0 ||
-                        dt2 > huecoMaximoHDG)
-                    {
-                        if (dt1 > huecoMaximoHDG ||
-                            dt2 > huecoMaximoHDG)
-                        {
-                            hayHuecos = true;
-                        }
+                // Coordenadas estereográficas del inicio.
 
-                        continue;
-                    }
+                // Coordenadas estereográficas del inicio.
 
-                    double hdgAnterior = ObtenerHDG(anterior);
-                    double hdgActual = ObtenerHDG(actual);
-                    double hdgSiguiente = ObtenerHDG(siguiente);
+                CalcularCoordenadasInicio(
+                    resultado,
+                    proyeccion);
 
-                    double cambioAnterior = DiferenciaAngular(
-                        referencia, hdgAnterior);
-
-                    double cambioActual = DiferenciaAngular(
-                        referencia, hdgActual);
-
-                    double cambioSiguiente = DiferenciaAngular(
-                        referencia, hdgSiguiente);
-
-                    // La muestra anterior debe seguir dentro
-                    // de la tolerancia de vuelo recto.
-                    if (Math.Abs(cambioAnterior) >=
-                        desviacionDeteccion)
-                    {
-                        continue;
-                    }
-
-                    if (Math.Abs(cambioActual) <
-                        desviacionDeteccion)
-                    {
-                        continue;
-                    }
-
-                    // Confirmar una desviación suficiente
-                    // en el mismo sentido.
-                    if (Math.Abs(cambioSiguiente) <
-                            desviacionConfirmacion ||
-                        cambioActual * cambioSiguiente <= 0)
-                    {
-                        continue;
-                    }
-
-                    // Rechazar excursiones que vuelven claramente
-                    // hacia la referencia.
-                    if (Math.Abs(cambioSiguiente) <
-                        Math.Abs(cambioActual) - 1.0)
-                    {
-                        continue;
-                    }
-
-                    double velocidad1 = Math.Abs(
-                        DiferenciaAngular(
-                            hdgAnterior, hdgActual)) / dt1;
-
-                    double velocidad2 = Math.Abs(
-                        DiferenciaAngular(
-                            hdgActual, hdgSiguiente)) / dt2;
-
-                    if (velocidad1 > velocidadAngularMaxima ||
-                        velocidad2 > velocidadAngularMaxima)
-                    {
-                        continue;
-                    }
-
-                    resultado.cambioHDGDetectado = true;
-
-                    resultado.hdgAnterior = hdgAnterior;
-                    resultado.hdgDeteccion = hdgActual;
-                    resultado.hdgConfirmacion = hdgSiguiente;
-
-                    resultado.variacionDeteccion = cambioActual;
-                    resultado.variacionConfirmada = cambioSiguiente;
-
-                    resultado.tiempoAnterior = anterior.TimeOfDay;
-                    resultado.tiempoDeteccion = actual.TimeOfDay;
-                    resultado.tiempoConfirmacion = siguiente.TimeOfDay;
-
-                    resultado.sentido = cambioActual < 0
-                        ? "IZQUIERDA"
-                        : "DERECHA";
-
-                    // Inicio provisional: punto medio del intervalo.
-                    resultado.tiempoInicioEstimado =
-                        (anterior.TimeOfDay + actual.TimeOfDay) / 2.0;
-
-                    resultado.altitudAnterior =
-                        ObtenerAltitudQNH(anterior);
-
-                    resultado.altitudDeteccion =
-                        ObtenerAltitudQNH(actual);
-
-                    resultado.altitudEstimada = Interpolar(
-                        resultado.altitudAnterior,
-                        resultado.altitudDeteccion,
-                        0.5);
-
-                    if (TienePosicion(anterior) &&
-                        TienePosicion(actual))
-                    {
-                        resultado.latitud = Interpolar(
-                            anterior.PositionCorrectedLatLonAlt[0],
-                            actual.PositionCorrectedLatLonAlt[0],
-                            0.5);
-
-                        resultado.longitud = Interpolar(
-                            anterior.PositionCorrectedLatLonAlt[1],
-                            actual.PositionCorrectedLatLonAlt[1],
-                            0.5);
-                    }
-
-                    ComprobarAlabeo(
-                    datos, resultado, cambioActual);
-
-                    ComprobarInicioAlabeo500(
-                        datos,
-                        resultado,
-                        proyeccionRadial);
-
-                    // Conservar el primer cambio confirmado.
-                    break;
-                }
-
-                if (!resultado.cambioHDGDetectado)
-                {
-                    resultado.estado = hayHuecos
-                        ? "INICIO NO ACOTADO: HUECOS EN HDG"
-                        : "SIN CAMBIO HDG SOSTENIDO CONFIRMADO";
-                }
-            }
-
-            // Evaluar también los vuelos que terminaron antes
-            // por falta de muestras, referencia o ATOT válido.
-            // Preparar la proyección una sola vez para todos los vuelos.
-            var proyeccion = CrearProyeccionVirajes();
-
-            foreach (var resultado in resultados)
-            {
-                CalcularCoordenadasInicio(resultado, proyeccion);
+                // Radial del DVOR BCN al punto de inicio.
 
                 CalcularRadialInicioBCN(resultado);
 
+                // Guardar información adicional.
+
                 resultado.casosParticulares =
-                    ObtenerCasosParticulares(resultado);
+                    ObtenerInformacionDisponible(resultado);
             }
 
             return resultados;
         }
-        private static void ComprobarInicioAlabeo500(
-    List<TiraDatosDecod048> datos,
-    ResultadoViraje24L resultado,
-    GeoUtils proyeccion)
+        // ==========================================
+        // DETECCION MEDIANTE HEADING
+        // ==========================================
+        // ==========================================
+        // DETECCION DEL FINAL DEL VIRAJE
+        // ==========================================
+
+        private static void DetectarFinViraje(
+            List<TiraDatosDecod048> datos,
+            ResultadoViraje24L resultado)
         {
-            if (!resultado.cambioHDGDetectado)
+            if (!resultado.giroDetectado ||
+                !double.IsFinite(
+                    resultado.tiempoInicioEstimado))
+            {
                 return;
+            }
 
-            double sentido = Math.Sign(
-                resultado.variacionDeteccion);
+            // Obtener muestras HDG posteriores
+            // al inicio del viraje.
 
-            if (sentido == 0)
-                return;
-
-            var muestrasRA = datos
+            var muestras = datos
                 .Where(d =>
-                    double.IsFinite(ObtenerRA(d)) &&
-                    d.TimeOfDay <= resultado.tiempoConfirmacion)
+                    d.TimeOfDay >
+                        resultado.tiempoInicioEstimado &&
+
+                    double.IsFinite(
+                        ObtenerHDG(d)))
+
+                .GroupBy(d => d.TimeOfDay)
+
+                .Select(g => g.First())
+
                 .OrderBy(d => d.TimeOfDay)
+
                 .ToList();
 
-            for (int i = 1; i < muestrasRA.Count - 1; i++)
+            if (muestras.Count < muestrasEstabilidadHDG)
+                return;
+
+            // Desplazar una ventana de cuatro muestras
+            // a lo largo de la trayectoria.
+
+            for (int i = 0;
+                 i <= muestras.Count - muestrasEstabilidadHDG;
+                 i++)
             {
-                var anterior = muestrasRA[i - 1];
-                var actual = muestrasRA[i];
-                var siguiente = muestrasRA[i + 1];
-
-                // Asociar el alabeo al cambio HDG confirmado.
-                // No buscar un inicio posterior a la detección HDG.
-                if (actual.TimeOfDay <
-                        resultado.tiempoDeteccion - ventanaApoyoRA ||
-                    actual.TimeOfDay > resultado.tiempoDeteccion)
-                {
-                    continue;
-                }
-
-                double raAnterior = ObtenerRA(anterior);
-                double raActual = ObtenerRA(actual);
-                double raSiguiente = ObtenerRA(siguiente);
-
-                // Debe existir una muestra previa casi nivelada.
-                if (Math.Abs(raAnterior) > alabeoNiveladoMaximo)
-                    continue;
-
-                // Dos muestras de alabeo en el sentido del giro.
-                if (raActual * sentido < alabeoMinimo ||
-                    raSiguiente * sentido < alabeoMinimo)
-                {
-                    continue;
-                }
-
-                double dt1 =
-                    actual.TimeOfDay - anterior.TimeOfDay;
-
-                double dt2 =
-                    siguiente.TimeOfDay - actual.TimeOfDay;
-
-                if (dt1 <= 0 ||
-                    dt2 <= 0 ||
-                    dt1 > huecoMaximoHDG ||
-                    dt2 > huecoMaximoHDG)
-                {
-                    continue;
-                }
-
-                // Rechazar un alabeo aislado que desaparezca
-                // antes de confirmar el cambio de heading.
-                bool sostenido = true;
-
-                for (int j = i + 1; j < muestrasRA.Count; j++)
-                {
-                    double intervalo =
-                        muestrasRA[j].TimeOfDay -
-                        muestrasRA[j - 1].TimeOfDay;
-
-                    if (intervalo <= 0 ||
-                        intervalo > huecoMaximoHDG ||
-                        ObtenerRA(muestrasRA[j]) * sentido <
-                            alabeoMinimo)
-                    {
-                        sostenido = false;
-                        break;
-                    }
-                }
-
-                double ultimoTiempoRA =
-                    muestrasRA[muestrasRA.Count - 1].TimeOfDay;
-
-                if (!sostenido ||
-                    resultado.tiempoConfirmacion - ultimoTiempoRA >
-                        huecoMaximoHDG)
-                {
-                    continue;
-                }
-
-                resultado.tiempoAnteriorAlabeo =
-                    anterior.TimeOfDay;
-
-                resultado.tiempoPrimeraMuestraAlabeo =
-                    actual.TimeOfDay;
-
-                resultado.tiempoInicioAlabeo =
-                    (anterior.TimeOfDay + actual.TimeOfDay) / 2.0;
-
-                // Coordenadas del mismo inicio estimado.
-                if (TienePosicion(anterior) && TienePosicion(actual))
-                {
-                    resultado.latitudInicioAlabeo = Interpolar(
-                        anterior.PositionCorrectedLatLonAlt[0],
-                        actual.PositionCorrectedLatLonAlt[0],
-                        0.5);
-
-                    resultado.longitudInicioAlabeo = Interpolar(
-                        anterior.PositionCorrectedLatLonAlt[1],
-                        actual.PositionCorrectedLatLonAlt[1],
-                        0.5);
-
-                    var posicion = ProyectarPuntoRadial234(
-                        resultado.latitudInicioAlabeo,
-                        resultado.longitudInicioAlabeo,
-                        proyeccion);
-
-                    if (double.IsFinite(posicion.x) &&
-                        double.IsFinite(posicion.y))
-                    {
-                        resultado.xInicioAlabeo = posicion.x;
-                        resultado.yInicioAlabeo = posicion.y;
-                    }
-                }
-
-                bool alturaAnteriorDisponible =
-                    InterpolarAltitudQNHAlabeo(
-                        datos,
-                        anterior.TimeOfDay,
-                        out double alturaAnterior);
-
-                bool alturaActualDisponible =
-                    InterpolarAltitudQNHAlabeo(
-                        datos,
-                        actual.TimeOfDay,
-                        out double alturaActual);
-
-                bool alturaInicioDisponible =
-                    InterpolarAltitudQNHAlabeo(
-                        datos,
-                        resultado.tiempoInicioAlabeo,
-                        out double alturaInicio);
-
-                if (alturaInicioDisponible)
-                {
-                    resultado.altitudInicioAlabeo =
-                        alturaInicio;
-                }
-
-                if (!alturaAnteriorDisponible ||
-                    !alturaActualDisponible ||
-                    !alturaInicioDisponible)
-                {
-                    resultado.estado500ft =
-                        "NO CONCLUYENTE: ALTITUD QNH INSUFICIENTE";
-
-                    return;
-                }
-
-                // Considerar también las altitudes originales que haya
-                // dentro del intervalo, no solo sus extremos.
-                var alturas = datos
-                    .Where(d =>
-                        d.TimeOfDay >= anterior.TimeOfDay &&
-                        d.TimeOfDay <= actual.TimeOfDay)
-                    .Select(ObtenerAltitudQNH)
-                    .Where(h => double.IsFinite(h))
+                var grupo = muestras
+                    .Skip(i)
+                    .Take(muestrasEstabilidadHDG)
                     .ToList();
 
-                alturas.Add(alturaAnterior);
-                alturas.Add(alturaActual);
-                alturas.Add(alturaInicio);
+                var primera = grupo[0];
 
-                resultado.altitudMinimaIntervaloAlabeo =
-                    alturas.Min();
+                var ultima = grupo[grupo.Count - 1];
 
-                resultado.altitudMaximaIntervaloAlabeo =
-                    alturas.Max();
+                // Comprobar la duración del tramo.
 
-                if (resultado.altitudMaximaIntervaloAlabeo <
-                    limiteInicioAlabeoFt)
+                double duracion =
+                    ultima.TimeOfDay - primera.TimeOfDay;
+
+                if (duracion < duracionMinimaEstabilidad ||
+                    duracion > duracionMaximaEstabilidad)
                 {
-                    resultado.cumple500ft = true;
-
-                    resultado.estado500ft =
-                        "CUMPLE ESTIMADO: INTERVALO BAJO 500 FT QNH";
+                    continue;
                 }
-                else if (resultado.altitudMinimaIntervaloAlabeo >=
-                         limiteInicioAlabeoFt)
-                {
-                    resultado.cumple500ft = false;
 
-                    resultado.estado500ft =
-                        "NO CUMPLE ESTIMADO: INTERVALO DESDE 500 FT QNH";
+                // Obtener headings originales.
+
+                var headings = grupo
+                    .Select(d => ObtenerHDG(d))
+                    .ToList();
+
+                // Comprobar que se encuentra en el
+                // tramo común posterior al viraje.
+
+                bool direccionCorrecta = headings.All(h =>
+                    h >= headingFinalMinimo &&
+                    h <= headingFinalMaximo);
+
+                if (!direccionCorrecta)
+                    continue;
+
+                // Calcular variación de heading.
+
+                double hdgMaximo = headings.Max();
+
+                double hdgMinimo = headings.Min();
+
+                double variacion =
+                    hdgMaximo - hdgMinimo;
+
+                // Si sigue cambiando demasiado el rumbo,
+                // continuar buscando.
+
+                if (variacion > toleranciaEstabilidadHDG)
+                    continue;
+
+                // ======================================
+                // HEADING ESTABILIZADO DETECTADO
+                // ======================================
+
+                resultado.finVirajeDetectado = true;
+
+                // Media de las cuatro muestras.
+
+                resultado.hdgFinal =
+                    headings.Average();
+
+                // Primera muestra del tramo estable.
+
+                resultado.tiempoFinViraje =
+                    primera.TimeOfDay;
+
+                resultado.altitudFinViraje =
+                    ObtenerAltitudQNH(primera);
+
+                resultado.variacionHDGFinal =
+                    variacion;
+
+                // Posición del final del viraje.
+
+                if (TienePosicion(primera))
+                {
+                    resultado.latitudFinViraje =
+                        primera.PositionCorrectedLatLonAlt[0];
+
+                    resultado.longitudFinViraje =
+                        primera.PositionCorrectedLatLonAlt[1];
+                }
+
+                // Grados totales de cambio de heading.
+
+                if (double.IsFinite(resultado.hdgInicio))
+                {
+                    resultado.giroTotal = Math.Abs(
+                        DiferenciaAngular(
+                            resultado.hdgInicio,
+                            resultado.hdgFinal));
+                }
+
+                // Conservar el primer tramo estable.
+
+                return;
+            }
+        }
+        private static void DetectarGiroHDG(
+            List<TiraDatosDecod048> datos,
+            ResultadoViraje24L resultado)
+        {
+            var muestras = datos
+                .Where(d =>
+                    double.IsFinite(ObtenerHDG(d)) &&
+                    TienePosicion(d))
+                .GroupBy(d => d.TimeOfDay)
+                .Select(g => g.First())
+                .ToList();
+
+            if (muestras.Count < 2)
+                return;
+
+            double referencia = ObtenerHDG(muestras[0]);
+
+            resultado.hdgReferencia = referencia;
+
+            for (int i = 1; i < muestras.Count; i++)
+            {
+                var anterior = muestras[i - 1];
+                var actual = muestras[i];
+
+                double hdgActual = ObtenerHDG(actual);
+
+                double cambio = DiferenciaAngular(
+                    referencia,
+                    hdgActual);
+
+                // Ignorar pequeñas oscilaciones.
+
+                if (Math.Abs(cambio) < desviacionDeteccion)
+                    continue;
+
+                // Primer cambio significativo observado.
+
+                GuardarPuntoGiro(
+                    resultado,
+                    actual,
+                    "HDG",
+                    cambio);
+
+                resultado.cambioHDGDetectado = true;
+
+                resultado.hdgAnterior =
+                    ObtenerHDG(anterior);
+
+                resultado.hdgDeteccion = hdgActual;
+
+                resultado.tiempoAnterior =
+                    anterior.TimeOfDay;
+
+                resultado.altitudAnterior =
+                    ObtenerAltitudQNH(anterior);
+
+                resultado.variacionDeteccion = cambio;
+
+                // Guardar la siguiente observación únicamente
+                // como información adicional para el alabeo.
+                // No es necesaria para aceptar el giro.
+
+                if (i + 1 < muestras.Count)
+                {
+                    var siguiente = muestras[i + 1];
+
+                    resultado.hdgConfirmacion =
+                        ObtenerHDG(siguiente);
+
+                    resultado.tiempoConfirmacion =
+                        siguiente.TimeOfDay;
+
+                    resultado.variacionConfirmada =
+                        DiferenciaAngular(
+                            referencia,
+                            resultado.hdgConfirmacion);
                 }
                 else
                 {
-                    resultado.cumple500ft = null;
-
-                    resultado.estado500ft =
-                        "NO CONCLUYENTE: INTERVALO ATRAVIESA 500 FT QNH";
+                    resultado.tiempoConfirmacion =
+                        actual.TimeOfDay;
                 }
 
-                // Conservar el primer inicio de alabeo confirmado.
+                return;
+            }
+        }
+        // ==========================================
+        // DETECCION MEDIANTE ALABEO
+        // ==========================================
+
+        private static void DetectarGiroRA(
+            List<TiraDatosDecod048> datos,
+            ResultadoViraje24L resultado)
+        {
+            foreach (var dato in datos)
+            {
+                if (!TienePosicion(dato))
+                    continue;
+
+                double ra = ObtenerRA(dato);
+
+                if (!double.IsFinite(ra))
+                    continue;
+
+                if (Math.Abs(ra) < alabeoMinimo)
+                    continue;
+
+                GuardarPuntoGiro(
+                    resultado,
+                    dato,
+                    "RA",
+                    ra);
+
+                return;
+            }
+        }
+        // ==========================================
+        // DETECCION MEDIANTE TRAYECTORIA RADAR
+        // ==========================================
+
+        private static void DetectarGiroPosicion(
+            List<TiraDatosDecod048> datos,
+            ResultadoViraje24L resultado)
+        {
+            const double cambioMinimoTrayectoria = 5.0;
+
+            const double desviacionInicialMaxima = 15.0;
+
+            const double distanciaMinimaMetros = 50.0;
+
+            var posiciones = datos
+                .Where(d => TienePosicion(d))
+                .GroupBy(d => d.TimeOfDay)
+                .Select(g => g.First())
+                .ToList();
+
+            if (posiciones.Count < 2)
+                return;
+
+            double referencia = double.NaN;
+
+            for (int i = 1; i < posiciones.Count; i++)
+            {
+                var anterior = posiciones[i - 1];
+
+                var actual = posiciones[i];
+
+                bool calculado = AzimutYDistanciaWGS84(
+                    anterior.PositionCorrectedLatLonAlt[0],
+                    anterior.PositionCorrectedLatLonAlt[1],
+
+                    actual.PositionCorrectedLatLonAlt[0],
+                    actual.PositionCorrectedLatLonAlt[1],
+
+                    out double direccion,
+                    out double distancia);
+
+                if (!calculado ||
+                    !double.IsFinite(direccion) ||
+                    !double.IsFinite(distancia) ||
+                    distancia < distanciaMinimaMetros)
+                {
+                    continue;
+                }
+
+                direccion = NormalizarAngulo(direccion);
+
+                // Primera dirección disponible.
+
+                if (!double.IsFinite(referencia))
+                {
+                    referencia = direccion;
+
+                    // Comparación aproximada con el rumbo
+                    // nominal de pista para detectar vuelos
+                    // observados con el giro ya iniciado.
+
+                    double desviacionInicial =
+                        DiferenciaAngular(
+                            rumboPistaMagnetico,
+                            direccion);
+
+                    if (Math.Abs(desviacionInicial) >=
+                        desviacionInicialMaxima)
+                    {
+                        GuardarPuntoGiro(
+                            resultado,
+                            anterior,
+                            "POSICION",
+                            desviacionInicial);
+
+                        resultado.direccionTrayectoria =
+                            direccion;
+
+                        resultado.giroYaIniciado = true;
+
+                        return;
+                    }
+
+                    continue;
+                }
+
+                // Comparar la dirección actual con la inicial.
+
+                double cambio = DiferenciaAngular(
+                    referencia,
+                    direccion);
+
+                if (Math.Abs(cambio) <
+                    cambioMinimoTrayectoria)
+                {
+                    continue;
+                }
+
+                GuardarPuntoGiro(
+                    resultado,
+                    actual,
+                    "POSICION",
+                    cambio);
+
+                resultado.direccionTrayectoria =
+                    direccion;
+
+                resultado.tiempoAnterior =
+                    anterior.TimeOfDay;
+
+                resultado.altitudAnterior =
+                    ObtenerAltitudQNH(anterior);
+
+                return;
+            }
+        }
+        // ==========================================
+        // GUARDAR PUNTO DE INICIO DE GIRO
+        // ==========================================
+
+        private static void GuardarPuntoGiro(
+            ResultadoViraje24L resultado,
+            TiraDatosDecod048 dato,
+            string metodo,
+            double cambio)
+        {
+            resultado.giroDetectado = true;
+
+            resultado.metodo = metodo;
+
+            resultado.estado = "GIRO DETECTADO";
+
+            resultado.sentido = cambio < 0
+                ? "IZQUIERDA"
+                : "DERECHA";
+
+            // Timestamp original.
+
+            resultado.tiempoInicioEstimado =
+                dato.TimeOfDay;
+
+            resultado.tiempoDeteccion =
+                dato.TimeOfDay;
+
+            // Posición original.
+
+            resultado.latitud =
+                dato.PositionCorrectedLatLonAlt[0];
+
+            resultado.longitud =
+                dato.PositionCorrectedLatLonAlt[1];
+
+            // Altitud corregida por QNH.
+
+            resultado.altitudEstimada =
+                ObtenerAltitudQNH(dato);
+
+            resultado.altitudDeteccion =
+                resultado.altitudEstimada;
+
+            // Heading disponible en la muestra.
+
+            resultado.hdgDeteccion =
+                ObtenerHDG(dato);
+
+            // Alabeo disponible en la muestra.
+
+            resultado.raInicio =
+                ObtenerRA(dato);
+
+            resultado.raApoyo =
+                resultado.raInicio;
+
+            if (double.IsFinite(resultado.raInicio))
+            {
+                resultado.tiempoRA =
+                    dato.TimeOfDay;
+
+                resultado.alabeoCompatible =
+                    Math.Abs(resultado.raInicio) >=
+                    alabeoMinimo &&
+                    resultado.raInicio * cambio > 0;
+            }
+        }// ==========================================
+         // CORREGIR DETECCIONES TARDIAS DEL VIRAJE
+         // ==========================================
+
+        private static void CorregirInicioViraje(
+            List<TiraDatosDecod048> datos,
+            ResultadoViraje24L resultado)
+        {
+            if (!resultado.giroDetectado)
+                return;
+
+            if (!resultado.cambioHDGDetectado)
+                return;
+
+            if (!double.IsFinite(resultado.variacionDeteccion))
+                return;
+
+            // Solo corregir cambios de rumbo demasiado grandes
+            // en la primera detección.
+
+            const double cambioHDGTardio = 15.0;
+
+            const double desviacionTrayectoria = 5.0;
+
+            const double distanciaMinima = 50.0;
+
+            // Dirección geográfica aproximada de la 24L.
+            const double direccionPista = 245.6;
+
+            if (Math.Abs(resultado.variacionDeteccion)
+                < cambioHDGTardio)
+            {
+                return;
+            }
+
+            var posiciones = datos
+                .Where(d =>
+                    TienePosicion(d) &&
+                    d.TimeOfDay <= resultado.tiempoDeteccion)
+
+                .GroupBy(d => d.TimeOfDay)
+
+                .Select(g => g.First())
+
+                .OrderBy(d => d.TimeOfDay)
+
+                .ToList();
+
+            if (posiciones.Count < 2)
+                return;
+
+            for (int i = 1; i < posiciones.Count; i++)
+            {
+                var anterior = posiciones[i - 1];
+
+                var actual = posiciones[i];
+
+                bool calculado = AzimutYDistanciaWGS84(
+                    anterior.PositionCorrectedLatLonAlt[0],
+                    anterior.PositionCorrectedLatLonAlt[1],
+
+                    actual.PositionCorrectedLatLonAlt[0],
+                    actual.PositionCorrectedLatLonAlt[1],
+
+                    out double direccion,
+                    out double distancia);
+
+                if (!calculado ||
+                    !double.IsFinite(direccion) ||
+                    !double.IsFinite(distancia) ||
+                    distancia < distanciaMinima)
+                {
+                    continue;
+                }
+
+                direccion = NormalizarAngulo(direccion);
+
+                double desviacion = DiferenciaAngular(
+                    direccionPista,
+                    direccion);
+
+                // Ignorar los tramos alineados con pista.
+
+                if (Math.Abs(desviacion) <
+                    desviacionTrayectoria)
+                {
+                    continue;
+                }
+
+                // Comprobar que la desviación tiene
+                // el mismo sentido que el giro detectado.
+
+                if (Math.Sign(desviacion) !=
+                    Math.Sign(resultado.variacionDeteccion))
+                {
+                    continue;
+                }
+
+                // El cambio se ha producido entre estas
+                // dos posiciones. Tomamos el inicio del tramo.
+
+                resultado.tiempoInicioEstimado =
+                    anterior.TimeOfDay;
+
+                resultado.latitud =
+                    anterior.PositionCorrectedLatLonAlt[0];
+
+                resultado.longitud =
+                    anterior.PositionCorrectedLatLonAlt[1];
+
+                resultado.altitudEstimada =
+                    ObtenerAltitudQNH(anterior);
+
+                resultado.raInicio =
+                    ObtenerRA(anterior);
+
+                resultado.direccionTrayectoria =
+                    direccion;
+
+                resultado.metodo =
+                    "HDG + POSICION";
+
+                return;
+            }
+        }
+        // ==========================================
+        // INFORMACION DISPONIBLE DEL AVION
+        // ==========================================
+
+        private static string ObtenerInformacionDisponible(
+            ResultadoViraje24L resultado)
+        {
+            var observaciones = new List<string>();
+
+            if (resultado.muestrasHDG == 0)
+            {
+                observaciones.Add("SIN HDG");
+            }
+
+            if (resultado.muestrasRA == 0)
+            {
+                observaciones.Add("SIN RA");
+            }
+
+            if (resultado.muestrasPosicion == 0)
+            {
+                observaciones.Add("SIN POSICION");
+            }
+
+            if (!double.IsFinite(resultado.altitudEstimada))
+            {
+                observaciones.Add("SIN ALTITUD QNH");
+            }
+
+            if (resultado.giroYaIniciado)
+            {
+                observaciones.Add("GIRO YA INICIADO");
+            }
+
+            return observaciones.Count == 0
+                ? "SIN OBSERVACIONES"
+                : string.Join(" | ", observaciones);
+        }
+
+        // ==========================================
+        // PRIMER HEADING VALIDO DESDE 500 FT
+        // ==========================================
+
+        private static void ObtenerHDG500ft(
+            List<TiraDatosDecod048> datos,
+            ResultadoViraje24L resultado)
+        {
+            const double alturaObjetivo = 500.0;
+
+            resultado.hdg500ft = double.NaN;
+
+            resultado.tiempoHDG500ft = double.NaN;
+
+            resultado.altitud500ft = double.NaN;
+
+            if (datos == null || datos.Count == 0)
+                return;
+
+            foreach (var dato in datos.OrderBy(
+                d => d.TimeOfDay))
+            {
+                // Obtener altitud corregida por QNH.
+
+                double altitud = ObtenerAltitudQNH(dato);
+
+                if (!double.IsFinite(altitud))
+                    continue;
+
+                // Solo utilizar muestras desde 500 ft.
+
+                if (altitud < alturaObjetivo)
+                    continue;
+
+                // Obtener heading original del BDS 6.0.
+
+                double hdg = ObtenerHDG(dato);
+
+                if (!double.IsFinite(hdg))
+                    continue;
+
+                // Guardar primera muestra válida.
+
+                resultado.hdg500ft = hdg;
+
+                resultado.tiempoHDG500ft = dato.TimeOfDay;
+
+                resultado.altitud500ft = altitud;
+
                 return;
             }
         }
 
-        private static bool InterpolarAltitudQNHAlabeo(
+
+        // ==========================================
+        // HEADING DEL INICIO DEL VIRAJE
+        // ==========================================
+
+        private static void ObtenerHDGInicio(
             List<TiraDatosDecod048> datos,
-            double tiempo,
-            out double altitud)
+            ResultadoViraje24L resultado)
         {
-            altitud = double.NaN;
+            resultado.hdgInicio = double.NaN;
 
-            TiraDatosDecod048 anterior = null;
+            resultado.tiempoHDGInicio = double.NaN;
 
-            foreach (var actual in datos)
+            if (!resultado.giroDetectado ||
+                !double.IsFinite(
+                    resultado.tiempoInicioEstimado))
             {
-                double alturaActual = ObtenerAltitudQNH(actual);
-
-                if (!double.IsFinite(alturaActual))
-                    continue;
-
-                if (Math.Abs(actual.TimeOfDay - tiempo) < 0.000001)
-                {
-                    altitud = alturaActual;
-                    return true;
-                }
-
-                if (actual.TimeOfDay > tiempo)
-                {
-                    if (anterior == null)
-                        return false;
-
-                    double intervalo =
-                        actual.TimeOfDay - anterior.TimeOfDay;
-
-                    if (intervalo <= 0 ||
-                        intervalo > huecoMaximoHDG)
-                    {
-                        return false;
-                    }
-
-                    double fraccion =
-                        (tiempo - anterior.TimeOfDay) / intervalo;
-
-                    altitud = Interpolar(
-                        ObtenerAltitudQNH(anterior),
-                        alturaActual,
-                        fraccion);
-
-                    return double.IsFinite(altitud);
-                }
-
-                anterior = actual;
+                return;
             }
 
-            // No extrapolar fuera de las muestras disponibles.
-            return false;
+            var muestra = datos
+
+                .Where(d =>
+                    double.IsFinite(ObtenerHDG(d)))
+
+                .OrderBy(d =>
+                    Math.Abs(
+                        d.TimeOfDay -
+                        resultado.tiempoInicioEstimado))
+
+                .ThenBy(d => d.TimeOfDay)
+
+                .FirstOrDefault();
+
+            if (muestra == null)
+                return;
+
+            resultado.hdgInicio =
+                ObtenerHDG(muestra);
+
+            resultado.tiempoHDGInicio =
+                muestra.TimeOfDay;
         }
 
         private static string ObtenerCasosParticulares(
@@ -926,6 +1347,11 @@ namespace P3
                 "Sentido",
                 "Muestras radar",
                 "Muestras HDG",
+                "Muestras RA",
+                "Muestras posicion",
+                "RA inicio deg",
+                "Direccion trayectoria deg",
+                "Giro ya iniciado",
                 "Hora inicio estimado",
                 "Hora ultima muestra dentro tolerancia",
                 "Hora primera desviacion",
@@ -969,20 +1395,22 @@ namespace P3
 
                 "Casos particulares",
 
-                "Hora ultima muestra nivelada RA",
-                "Hora primera muestra alabeo sostenido",
-                "Hora inicio alabeo estimado",
-                "Intervalo inicio alabeo s",
-                "Altitud QNH inicio alabeo ft",
-                "Altitud minima intervalo alabeo ft",
-                "Altitud maxima intervalo alabeo ft",
-                "Latitud inicio alabeo",
-                "Longitud inicio alabeo",
-                "X inicio alabeo m",
-                "Y inicio alabeo m",
-                "Cumple inicio bajo 500 ft QNH",
-                "Estado comprobacion 500 ft"
-            };
+                "HDG inicio deg",
+                "Hora HDG inicio",
+
+                "HDG 500 ft deg",
+                "Hora HDG 500 ft",
+                "Altitud QNH muestra HDG 500 ft",
+
+                "HDG final estabilizado deg",
+                "Hora fin viraje",
+                "Altitud QNH fin viraje ft",
+                "Latitud fin viraje",
+                "Longitud fin viraje",
+                "Duracion viraje s",
+                "Giro total deg",
+                "Variacion HDG tramo estable deg"
+                };
 
             using var escritor = new StreamWriter(
                 ruta, false, new UTF8Encoding(true));
@@ -991,9 +1419,6 @@ namespace P3
 
             foreach (var r in resultados)
             {
-                // Actualizar los avisos directamente antes de escribir.
-                r.casosParticulares = ObtenerCasosParticulares(r);
-
                 EscribirFila(escritor, new[]
                 {
                     ExportarResultadosP3.Texto(r.plan.indicativo),
@@ -1012,6 +1437,19 @@ namespace P3
 
                     r.muestrasHDG.ToString(
                         CultureInfo.InvariantCulture),
+                    r.muestrasRA.ToString(
+                        CultureInfo.InvariantCulture),
+
+                    r.muestrasPosicion.ToString(
+                        CultureInfo.InvariantCulture),
+
+                    ExportarResultadosP3.Numero(
+                        r.raInicio, 3),
+
+                    ExportarResultadosP3.Numero(
+                        r.direccionTrayectoria, 3),
+
+                    r.giroYaIniciado.ToString(),
 
                     Hora(r.tiempoInicioEstimado),
                     Hora(r.tiempoAnterior),
@@ -1067,39 +1505,42 @@ namespace P3
 
                     r.casosParticulares,
 
-                    Hora(r.tiempoAnteriorAlabeo),
-                    Hora(r.tiempoPrimeraMuestraAlabeo),
-                    Hora(r.tiempoInicioAlabeo),
+                    ExportarResultadosP3.Numero(
+                        r.hdgInicio, 3),
+
+                    Hora(r.tiempoHDGInicio),
 
                     ExportarResultadosP3.Numero(
-                        r.intervaloInicioAlabeo),
+                        r.hdg500ft, 3),
+
+                    Hora(r.tiempoHDG500ft),
 
                     ExportarResultadosP3.Numero(
-                        r.altitudInicioAlabeo),
+                        r.altitud500ft, 3),
 
                     ExportarResultadosP3.Numero(
-                        r.altitudMinimaIntervaloAlabeo),
+                        r.hdgFinal, 3),
+
+                    Hora(r.tiempoFinViraje),
 
                     ExportarResultadosP3.Numero(
-                        r.altitudMaximaIntervaloAlabeo),
+                        r.altitudFinViraje, 3),
 
                     ExportarResultadosP3.Numero(
-                        r.latitudInicioAlabeo, 7),
+                        r.latitudFinViraje, 8),
 
                     ExportarResultadosP3.Numero(
-                        r.longitudInicioAlabeo, 7),
+                        r.longitudFinViraje, 8),
 
                     ExportarResultadosP3.Numero(
-                        r.xInicioAlabeo, 3),
+                        r.duracionViraje, 3),
 
                     ExportarResultadosP3.Numero(
-                        r.yInicioAlabeo, 3),
+                        r.giroTotal, 3),
 
-                    ExportarResultadosP3.Indicador(
-                        r.cumple500ft),
-
-                    r.estado500ft
-                });
+                    ExportarResultadosP3.Numero(
+                        r.variacionHDGFinal, 3)
+                    });
             }
         }
 
@@ -1153,7 +1594,7 @@ namespace P3
             resultado.xEstereografica = double.NaN;
             resultado.yEstereografica = double.NaN;
 
-            if (!resultado.cambioHDGDetectado ||
+            if (!resultado.giroDetectado ||
                 !double.IsFinite(resultado.latitud) ||
                 !double.IsFinite(resultado.longitud) ||
                 resultado.latitud < -90.0 ||
@@ -1375,11 +1816,10 @@ namespace P3
             var radial = ObtenerGeometriaRadial234(proyeccion);
 
             // Si la cobertura empieza tarde o tiene huecos,
-            // no afirmaremos que no hubo un cruce en lo no observado.
-            bool hayHuecos =
-                trayectoria[0].tiempo - atot > huecoMaximoRadial234;
+            // no afirmaremos que no hubo un cruce en lo no observado
 
             bool hayProximidadSinCruce = false;
+            bool posibleCruceEnHueco = false;
 
             int indiceAnteriorFueraBanda = -1;
             double distanciaAnterior = double.NaN;
@@ -1387,13 +1827,6 @@ namespace P3
             for (int i = 0; i < trayectoria.Count; i++)
             {
                 var actual = trayectoria[i];
-
-                if (i > 0 &&
-                    actual.tiempo - trayectoria[i - 1].tiempo >
-                        huecoMaximoRadial234)
-                {
-                    hayHuecos = true;
-                }
 
                 double distanciaActual = DistanciaFirmadaRadial234(
                     actual.x,
@@ -1484,7 +1917,10 @@ namespace P3
                             return;
                         }
 
-                        hayHuecos = true;
+                        // Existe un cambio de lado, pero con un
+                        // intervalo temporal demasiado grande.
+
+                        posibleCruceEnHueco = true;
                     }
                 }
 
@@ -1492,21 +1928,24 @@ namespace P3
                 distanciaAnterior = distanciaActual;
             }
 
-            if (hayHuecos)
+            // ==========================================
+            // CLASIFICACION FINAL RADIAL 234
+            // ==========================================
+
+            if (posibleCruceEnHueco ||
+                hayProximidadSinCruce)
             {
+                resultado.cruzaRadial234 = null;
+
                 resultado.estadoRadial234 =
-                    "NO CONCLUYENTE: COBERTURA INCOMPLETA O DATOS INTERMITENTES";
-            }
-            else if (hayProximidadSinCruce)
-            {
-                resultado.estadoRadial234 =
-                    "NO CONCLUYENTE: TRAYECTORIA PROXIMA AL RADIAL";
+                    "DATOS INSUFICIENTES";
             }
             else
             {
                 resultado.cruzaRadial234 = false;
+
                 resultado.estadoRadial234 =
-                    "SIN CRUCE EN TRAMO OBSERVADO";
+                    "SIN CRUCE OBSERVADO";
             }
         }
 
@@ -1711,7 +2150,7 @@ namespace P3
                     "\nCasos particulares: " +
                         resultado.casosParticulares;
 
-                if (resultado.cambioHDGDetectado &&
+                if (resultado.giroDetectado &&
                     PosicionValida(
                         resultado.latitud,
                         resultado.longitud))
@@ -1820,7 +2259,7 @@ namespace P3
             resultado.referenciaMagneticaBCN =
                 referenciaMagneticaBCNAdoptada;
 
-            if (!resultado.cambioHDGDetectado)
+            if (!resultado.giroDetectado)
             {
                 resultado.estadoRadialInicioBCN =
                     "NO CALCULABLE: SIN INICIO DE GIRO";

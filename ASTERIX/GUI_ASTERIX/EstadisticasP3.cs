@@ -1925,16 +1925,14 @@ namespace GUI_ASTERIX
         // ======================================================
 
         public static void MostrarEstadisticasVirajes24L(
-            IWin32Window ventana,
-            List<AvionSimulacion> aviones)
+    IWin32Window ventana,
+    List<AvionSimulacion> aviones)
         {
             try
             {
                 if (aviones == null ||
                     !aviones.Any(a =>
                         a?.planVuelo != null &&
-                        a.mensajesRadarP3 != null &&
-                        a.mensajesRadarP3.Count > 0 &&
                         string.Equals(
                             a.planVuelo.pistaDespegue?.Trim(),
                             "24L",
@@ -1942,8 +1940,8 @@ namespace GUI_ASTERIX
                 {
                     MessageBox.Show(
                         ventana,
-                        "Primero carga los datos radar y " +
-                        "los planes de vuelo de la 24L.",
+                        "Primero carga los datos radar " +
+                        "y los planes de vuelo.",
                         "Estadísticas virajes 24L",
                         MessageBoxButtons.OK,
                         MessageBoxIcon.Information);
@@ -1951,30 +1949,26 @@ namespace GUI_ASTERIX
                     return;
                 }
 
-                // Reutilizar el mismo análisis que genera el CSV.
-                List<ResultadoViraje24L> resultados =
+                var resultados =
                     AnalizadorVirajes24L.Analizar(aviones);
 
-                bool hayDuplicados = resultados
+                bool duplicados = resultados
                     .GroupBy(r => new
                     {
-                        indicativo = (r.plan.indicativo ?? "")
-                            .Trim()
-                            .ToUpperInvariant(),
+                        indicativo =
+                            r.plan.indicativo?.Trim()
+                                .ToUpperInvariant(),
 
                         atot = r.plan.atot,
 
-                        pista = (r.plan.pistaDespegue ?? "")
-                            .Trim()
-                            .ToUpperInvariant()
+                        pista = r.plan.pistaDespegue
                     })
                     .Any(g => g.Count() > 1);
 
-                if (hayDuplicados)
+                if (duplicados)
                 {
                     throw new InvalidOperationException(
-                        "Hay vuelos duplicados en el estudio de virajes. " +
-                        "Revisa las asignaciones.");
+                        "Existen vuelos duplicados.");
                 }
 
                 var texto = new StringBuilder();
@@ -1983,12 +1977,51 @@ namespace GUI_ASTERIX
                 texto.AppendLine();
 
                 texto.AppendLine(
-                    "Vuelos incluidos en el estudio: " +
+                    "Vuelos estudiados: " +
                     resultados.Count);
 
                 texto.AppendLine(
-                    "Con cambio HDG detectado: " +
-                    resultados.Count(r => r.cambioHDGDetectado));
+                    "Giros detectados: " +
+                    resultados.Count(r =>
+                        r.giroDetectado));
+
+                texto.AppendLine(
+                    "Sin datos: " +
+                    resultados.Count(r =>
+                        !r.giroDetectado));
+
+                texto.AppendLine();
+
+                texto.AppendLine("HEADING A 500 FT");
+
+                texto.AppendLine(
+                    "Con HDG disponible: " +
+                    resultados.Count(r =>
+                        double.IsFinite(r.hdg500ft)));
+
+                texto.AppendLine(
+                    "Sin HDG disponible: " +
+                    resultados.Count(r =>
+                        !double.IsFinite(r.hdg500ft)));
+
+                texto.AppendLine();
+
+                texto.AppendLine("RADIAL 234");
+
+                texto.AppendLine(
+                    "Cruzan: " +
+                    resultados.Count(r =>
+                        r.cruzaRadial234 == true));
+
+                texto.AppendLine(
+                    "Sin cruce observado: " +
+                    resultados.Count(r =>
+                        r.cruzaRadial234 == false));
+
+                texto.AppendLine(
+                    "Sin datos: " +
+                    resultados.Count(r =>
+                        r.cruzaRadial234 == null));
 
                 texto.AppendLine();
 
@@ -2004,64 +2037,89 @@ namespace GUI_ASTERIX
                 if (encontrados.Count == 0)
                 {
                     texto.AppendLine(
-                        "VLG2472: NO ENCONTRADO EN EL ESTUDIO.");
+                        "VLG2472: NO ENCONTRADO.");
                 }
 
-                foreach (ResultadoViraje24L resultado in encontrados)
+                foreach (var r in encontrados)
                 {
                     texto.AppendLine(
                         "VLG2472 | ATOT: " +
                         HoraEstadisticasVirajes(
-                            resultado.plan.atot));
-
-                    double hdgInicio =
-                        CalcularHDGInicioEstadisticas(resultado);
+                            r.plan.atot));
 
                     texto.AppendLine(
-                        "HDG en inicio estimado del viraje: " +
-                        NumeroEstadisticasVirajes(hdgInicio) +
-                        "°");
+                        "HDG inicio viraje: " +
+                        NumeroEstadisticasVirajes(
+                            r.hdgInicio) + "°");
 
                     texto.AppendLine(
-                        "Hora inicio estimado: " +
+                        "Hora inicio viraje: " +
                         HoraEstadisticasVirajes(
-                            resultado.tiempoInicioEstimado));
+                            r.tiempoInicioEstimado));
+
+                    texto.AppendLine(
+                        "Hora muestra HDG: " +
+                        HoraEstadisticasVirajes(
+                            r.tiempoHDGInicio));
+
+                    texto.AppendLine(
+                        "Altitud inicio: " +
+                        NumeroEstadisticasVirajes(
+                            r.altitudEstimada) + " ft");
+
+                    texto.AppendLine(
+                        "Método: " + r.metodo);
 
                     texto.AppendLine();
 
                     texto.AppendLine(
-                        "HDG anterior: " +
+                        "HDG a 500 ft: " +
                         NumeroEstadisticasVirajes(
-                            resultado.hdgAnterior) +
-                        "° | " +
-                        HoraEstadisticasVirajes(
-                            resultado.tiempoAnterior));
+                            r.hdg500ft) + "°");
 
                     texto.AppendLine(
-                        "HDG de detección: " +
+                        "Hora muestra HDG: " +
+                        HoraEstadisticasVirajes(
+                            r.tiempoHDG500ft));
+
+                    texto.AppendLine(
+                        "Altitud real de la muestra: " +
                         NumeroEstadisticasVirajes(
-                            resultado.hdgDeteccion) +
-                        "° | " +
-                        HoraEstadisticasVirajes(
-                            resultado.tiempoDeteccion));
+                            r.altitud500ft) + " ft");
 
                     texto.AppendLine(
-                        "Método del detector: " +
-                        resultado.metodo);
-
-                    texto.AppendLine(
-                        "Estado: " + resultado.estado);
-
-                    texto.AppendLine(
-                        "Observaciones: " +
-                        resultado.casosParticulares);
-
+                        "Resultado estimado: " +
+                        r.estado500ft);
                     texto.AppendLine();
+
+                    texto.AppendLine(
+                        "FINAL DEL VIRAJE");
+
+                    texto.AppendLine(
+                        "HDG estabilizado: " +
+                        NumeroEstadisticasVirajes(
+                            r.hdgFinal) + "°");
+
+                    texto.AppendLine(
+                        "Hora fin viraje: " +
+                        HoraEstadisticasVirajes(
+                            r.tiempoFinViraje));
+
+                    texto.AppendLine(
+                        "Altitud fin viraje: " +
+                        NumeroEstadisticasVirajes(
+                            r.altitudFinViraje) + " ft");
+
+                    texto.AppendLine(
+                        "Duración viraje: " +
+                        NumeroEstadisticasVirajes(
+                            r.duracionViraje) + " s");
+
+                    texto.AppendLine(
+                        "Giro total: " +
+                        NumeroEstadisticasVirajes(
+                            r.giroTotal) + "°");
                 }
-
-                texto.AppendLine(
-                    "El HDG de inicio es interpolado entre " +
-                    "las muestras anterior y de detección.");
 
                 MessageBox.Show(
                     ventana,
@@ -2074,57 +2132,12 @@ namespace GUI_ASTERIX
             {
                 MessageBox.Show(
                     ventana,
-                    "No se han podido obtener las estadísticas " +
-                    "de virajes:\n" + ex.Message,
+                    "Error al obtener las estadísticas:\n" +
+                    ex.Message,
                     "Estadísticas virajes 24L",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Error);
             }
-        }
-
-        private static double CalcularHDGInicioEstadisticas(
-            ResultadoViraje24L resultado)
-        {
-            if (!resultado.cambioHDGDetectado ||
-                !double.IsFinite(resultado.hdgAnterior) ||
-                !double.IsFinite(resultado.hdgDeteccion) ||
-                !double.IsFinite(resultado.tiempoAnterior) ||
-                !double.IsFinite(resultado.tiempoDeteccion) ||
-                !double.IsFinite(resultado.tiempoInicioEstimado))
-            {
-                return double.NaN;
-            }
-
-            double intervalo =
-                resultado.tiempoDeteccion -
-                resultado.tiempoAnterior;
-
-            if (intervalo <= 0 ||
-                intervalo > 12.5 ||
-                resultado.tiempoInicioEstimado <
-                    resultado.tiempoAnterior ||
-                resultado.tiempoInicioEstimado >
-                    resultado.tiempoDeteccion)
-            {
-                return double.NaN;
-            }
-
-            double fraccion =
-                (resultado.tiempoInicioEstimado -
-                 resultado.tiempoAnterior) / intervalo;
-
-            // Diferencia angular por el camino más corto.
-            // Por ejemplo: 359° → 1° equivale a +2°.
-            double cambio =
-                ((resultado.hdgDeteccion -
-                  resultado.hdgAnterior) % 360.0 +
-                 540.0) % 360.0 - 180.0;
-
-            double hdg =
-                resultado.hdgAnterior +
-                fraccion * cambio;
-
-            return (hdg % 360.0 + 360.0) % 360.0;
         }
 
         private static string NumeroEstadisticasVirajes(

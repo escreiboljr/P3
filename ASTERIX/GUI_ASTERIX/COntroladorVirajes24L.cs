@@ -104,18 +104,25 @@ namespace GUI_ASTERIX
                     }
                 }
 
-                int compatibles = resultados.Count(r =>
-                    r.alabeoCompatible == true);
+                int detectados = resultados.Count(r =>
+                    r.giroDetectado);
 
-                int soloHDG = resultados.Count(r =>
-                    r.cambioHDGDetectado &&
-                    r.alabeoCompatible == null);
+                int sinDatos = resultados.Count(r =>
+                    !r.giroDetectado);
 
-                int discordantes = resultados.Count(r =>
-                    r.alabeoCompatible == false);
+                int medianteHDG = resultados.Count(r =>
+                    r.metodo == "HDG" ||
+                    r.metodo == "HDG + POSICION");
 
-                int sinDeteccion = resultados.Count(r =>
-                    !r.cambioHDGDetectado);
+                int medianteRA = resultados.Count(r =>
+                    r.metodo == "RA");
+
+                int mediantePosicion = resultados.Count(r =>
+                    r.metodo == "POSICION");
+
+                double porcentaje = resultados.Count > 0
+                    ? 100.0 * detectados / resultados.Count
+                    : 0;
 
                 int cruces = resultados.Count(r =>
                     r.cruzaRadial234 == true);
@@ -134,22 +141,57 @@ namespace GUI_ASTERIX
                     : "Analisis terminado. Guardado cancelado." +
                       "\nNo se han generado archivos nuevos.";
 
+                int conHDG500 = resultados.Count(r =>
+                    double.IsFinite(r.hdg500ft));
+
+                int sinHDG500 = resultados.Count(r =>
+                    !double.IsFinite(r.hdg500ft));
+                int conHDGFinal = resultados.Count(r =>
+                    r.finVirajeDetectado);
+
+                int sinHDGFinal = resultados.Count(r =>
+                    !r.finVirajeDetectado);
+
                 MessageBox.Show(
                     ventana,
                     informacionGuardado +
-                    "\n\nPlanes 24L: " + resultados.Count +
-                    "\nCambio HDG con RA compatible: " + compatibles +
-                    "\nCambio HDG sin apoyo suficiente de RA: " + soloHDG +
-                    "\nHDG y RA discordantes: " + discordantes +
-                    "\nSin inicio confirmado: " + sinDeteccion +
+
+                    "\n\nDespegues 24L: " +
+                    resultados.Count +
+
+                    "\n\nGIRO DETECTADO: " + detectados +
+                    "\nSIN DATOS: " + sinDatos +
+
+                    "\nPorcentaje detectado: " +
+                    porcentaje.ToString("F2") + " %" +
+
+                    "\n\nMÉTODO UTILIZADO" +
+                    "\nHeading: " + medianteHDG +
+                    "\nAlabeo: " + medianteRA +
+                    "\nTrayectoria: " + mediantePosicion +
+
+                    "\n\nHEADING A 500 FT" +
+
+                    "\nHDG disponible: " + conHDG500 +
+
+                    "\nSin HDG disponible: " + sinHDG500 +
+                    "\n\nFINAL DEL VIRAJE" +
+
+                    "\nHDG estabilizado: " +
+                    conHDGFinal +
+
+                    "\nSin HDG estabilizado: " +
+                    sinHDGFinal +
+
                     "\n\nRADIAL 234" +
                     "\nCruce detectado: " + cruces +
-                    "\nSin cruce en tramo observado: " + sinCruce +
-                    "\nNo concluyentes: " + noConcluyentes,
+                    "\nSin cruce observado: " + sinCruce +
+                    "\nDatos insuficientes: " + noConcluyentes,
+
                     "Virajes 24L",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Information);
-            }
+                }
             catch (Exception ex)
             {
                 string archivosGuardados = "";

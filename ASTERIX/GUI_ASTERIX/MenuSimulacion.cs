@@ -5665,31 +5665,63 @@ namespace GUI_ASTERIX
 
                 GuardarSegmento();
 
-                // Identificar cada vuelo en el final de su tramo.
-                // Es una marca estática del estudio, no un avión
-                // situado en la hora actual de reproducción.
-                if (trayectoria.Count > 0)
+                // ==========================================
+                // MARCAR EL INICIO DEL VIRAJE
+                // ==========================================
+
+                if (resultado.giroDetectado &&
+                    double.IsFinite(resultado.latitud) &&
+                    double.IsFinite(resultado.longitud))
                 {
-                    var ultimo = trayectoria[trayectoria.Count - 1];
+                    var posicionGiro = new PointLatLng(
+                        resultado.latitud,
+                        resultado.longitud);
+
+                    puntosEncuadre.Add(posicionGiro);
 
                     var marcador = new GMarkerGoogle(
-                        new PointLatLng(
-                            ultimo.latitud,
-                            ultimo.longitud),
+                        posicionGiro,
                         tipoMarcador)
                     {
                         ToolTipText =
                             resultado.plan.indicativo +
-                            "\nATOT: " +
-                            TimeSpan.FromSeconds(resultado.plan.atot)
-                                .ToString(@"hh\:mm\:ss") +
-                            "\nFin del tramo radar disponible" +
+
+                            "\nInicio del viraje" +
+
+                            "\nHora: " +
+                            TimeSpan.FromSeconds(
+                                resultado.tiempoInicioEstimado)
+                                .ToString(@"hh\:mm\:ss\.fff") +
+
+                            "\nMétodo: " +
+                            resultado.metodo +
+
+                            "\nAltitud QNH: " +
+                            (double.IsFinite(resultado.altitudEstimada)
+                                ? resultado.altitudEstimada
+                                    .ToString("F1") + " ft"
+                                : "N/A") +
+
+                            "\nHDG: " +
+                            (double.IsFinite(resultado.hdgInicio)
+                                ? resultado.hdgInicio
+                                    .ToString("F2") + "°"
+                                : "N/A")+
+
+                            "\nRA: " +
+                            (double.IsFinite(resultado.raInicio)
+                                ? resultado.raInicio
+                                    .ToString("F2") + "°"
+                                : "N/A") +
+
                             "\n" + resultado.estadoRadial234,
 
-                        ToolTipMode = MarkerTooltipMode.OnMouseOver
+                        ToolTipMode =
+                            MarkerTooltipMode.OnMouseOver
                     };
 
-                    capaEstudioVirajes24L.Markers.Add(marcador);
+                    capaEstudioVirajes24L.Markers.Add(
+                        marcador);
                 }
 
                 // Marcar también el punto del cruce detectado.
@@ -6045,8 +6077,12 @@ namespace GUI_ASTERIX
                     resultados.Count);
 
                 texto.AppendLine(
-                    "Con cambio HDG detectado: " +
-                    resultados.Count(r => r.cambioHDGDetectado));
+                    "Giros detectados: " +
+                    resultados.Count(r => r.giroDetectado));
+
+                texto.AppendLine(
+                    "Sin datos: " +
+                    resultados.Count(r => !r.giroDetectado));
 
                 texto.AppendLine();
 
@@ -6141,48 +6177,9 @@ namespace GUI_ASTERIX
         }
 
         private static double CalcularHDGInicioEstadisticas(
-            ResultadoViraje24L resultado)
+    ResultadoViraje24L resultado)
         {
-            if (!resultado.cambioHDGDetectado ||
-                !double.IsFinite(resultado.hdgAnterior) ||
-                !double.IsFinite(resultado.hdgDeteccion) ||
-                !double.IsFinite(resultado.tiempoAnterior) ||
-                !double.IsFinite(resultado.tiempoDeteccion) ||
-                !double.IsFinite(resultado.tiempoInicioEstimado))
-            {
-                return double.NaN;
-            }
-
-            double intervalo =
-                resultado.tiempoDeteccion -
-                resultado.tiempoAnterior;
-
-            if (intervalo <= 0 ||
-                intervalo > 12.5 ||
-                resultado.tiempoInicioEstimado <
-                    resultado.tiempoAnterior ||
-                resultado.tiempoInicioEstimado >
-                    resultado.tiempoDeteccion)
-            {
-                return double.NaN;
-            }
-
-            double fraccion =
-                (resultado.tiempoInicioEstimado -
-                 resultado.tiempoAnterior) / intervalo;
-
-            // Diferencia angular por el camino más corto.
-            // Por ejemplo: 359° → 1° equivale a +2°.
-            double cambio =
-                ((resultado.hdgDeteccion -
-                  resultado.hdgAnterior) % 360.0 +
-                 540.0) % 360.0 - 180.0;
-
-            double hdg =
-                resultado.hdgAnterior +
-                fraccion * cambio;
-
-            return (hdg % 360.0 + 360.0) % 360.0;
+            return resultado.hdgDeteccion;
         }
 
         private static string NumeroEstadisticasVirajes(
