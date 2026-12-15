@@ -80,59 +80,50 @@ namespace GUI_ASTERIX
                     rutaPoligonos,
                     zonas);
 
-                int pasos = resultados.Count(r =>
+                int pasan = resultados.Count(r =>
     r.pasaPorTHR == true);
 
-                int pasosPlano = resultados.Count(r =>
-                    r.pasoPorPlanoTHR == true);
-
-                int pasosSoloFiltro = resultados.Count(r =>
-                    r.pasaPorTHR == true &&
-                    r.pasoPorPlanoTHR != true);
-
-                int completosPlano = resultados.Count(r =>
-                    r.pasoPorPlanoTHR == true &&
-                    double.IsFinite(r.ias) &&
-                    double.IsFinite(r.altitudQNH));
-
-                int completosSoloFiltro = resultados.Count(r =>
-                    r.pasaPorTHR == true &&
-                    r.pasoPorPlanoTHR != true &&
-                    double.IsFinite(r.ias) &&
-                    double.IsFinite(r.altitudQNH));
-
-                int completos =
-                    completosPlano + completosSoloFiltro;
-
-                int girosPrevios = resultados.Count(r =>
-                    r.giroPrevioSinPaso == true);
-
-                int sinPaso = resultados.Count(r =>
-                    r.pasaPorTHR == false &&
-                    r.giroPrevioSinPaso != true);
+                int noPasan = resultados.Count(r =>
+                    r.pasaPorTHR == false);
 
                 int insuficientes = resultados.Count(r =>
                     r.pasaPorTHR == null);
 
+                int conIAS = resultados.Count(r =>
+                    r.pasaPorTHR == true &&
+                    double.IsFinite(r.ias));
+
+                int conAltitud = resultados.Count(r =>
+                    r.pasaPorTHR == true &&
+                    double.IsFinite(r.altitudQNH));
+
+                int completos = resultados.Count(r =>
+                    r.pasaPorTHR == true &&
+                    double.IsFinite(r.ias) &&
+                    double.IsFinite(r.altitudQNH));
+
+                double porcentajePaso =
+                    resultados.Count > 0
+                    ? 100.0 * pasan / resultados.Count
+                    : 0;
+
                 MessageBox.Show(
                     ventana,
-                    "CSV THR y coordenadas de poligonos guardados.\n\n" +
-                    "Vuelos exportados: " + resultados.Count +
+                    "CSV THR y polígonos guardados.\n\n" +
 
-                    "\n\nPASOS DETECTADOS" +
-                    "\nTotal por plano o filtro: " + pasos +
-                    "\nCruce del plano THR confirmado: " + pasosPlano +
-                    "\nSolo filtro, plano no confirmado: " + pasosSoloFiltro +
+                    "Despegues estudiados: " +
+                    resultados.Count +
 
-                    "\n\nDISPONIBILIDAD DE IAS Y ALTITUD" +
-                    "\nCompletos en plano THR: " + completosPlano +
-                    "\nCompletos solo en filtro: " + completosSoloFiltro +
-                    "\nPasos con datos parciales: " + (pasos - completos) +
+                    "\n\nPASA: " + pasan +
+                    "\nNO PASA: " + noPasan +
+                    "\nDATOS INSUFICIENTES: " + insuficientes +
 
-                    "\n\nSIN PASO CONFIRMADO POR EL FILTRO" +
-                    "\nGiro previo sin paso: " + girosPrevios +
-                    "\nSin paso observado y giro no confirmado: " + sinPaso +
-                    "\nDatos insuficientes: " + insuficientes,
+                    "\n\nPorcentaje de paso detectado: " +
+                    porcentajePaso.ToString("F2") + " %" +
+
+                    "\n\nCon IAS disponible: " + conIAS +
+                    "\nCon altitud disponible: " + conAltitud +
+                    "\nCon ambas disponibles: " + completos,
 
                     "Resultados THR",
                     MessageBoxButtons.OK,

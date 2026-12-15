@@ -1415,28 +1415,38 @@ namespace GUI_ASTERIX
                 texto.AppendLine();
 
                 texto.AppendLine(
-                    "Vuelos incluidos en el estudio: " +
-                    resultados.Count);
+                    "Vuelos estudiados: " + resultados.Count);
 
                 texto.AppendLine(
-                    "Con cruce de 800 ft: " +
+                    "Con IAS800 disponible: " +
                     resultados.Count(r =>
-                        double.IsFinite(r.nivel800.tiempoNivel)));
+                        double.IsFinite(r.nivel800.ias)));
 
                 texto.AppendLine(
-                    "Con IAS800 estimada: " +
+                    "Con IAS3000 disponible: " +
                     resultados.Count(r =>
-                        double.IsFinite(r.nivel800.iasEnNivel)));
+                        double.IsFinite(r.nivel3000.ias)));
+
+                texto.AppendLine();
 
                 texto.AppendLine(
-                    "Con cruce de 3000 ft: " +
-                    resultados.Count(r =>
-                        double.IsFinite(r.nivel3000.tiempoNivel)));
+                    "NADP 1: " +
+                    resultados.Count(r => r.nadp == "NADP 1"));
 
                 texto.AppendLine(
-                    "Con IAS3000 estimada: " +
-                    resultados.Count(r =>
-                        double.IsFinite(r.nivel3000.iasEnNivel)));
+                    "NADP 2: " +
+                    resultados.Count(r => r.nadp == "NADP 2"));
+
+                texto.AppendLine(
+                    "SIN DATOS: " +
+                    resultados.Count(r => r.nadp == "SIN DATOS"));
+
+                texto.AppendLine();
+
+                texto.AppendLine(
+                    "Umbral IAS: " +
+                    AnalizadorNADP.umbralDiferenciaIAS +
+                    " kt");
 
                 texto.AppendLine();
 
@@ -1521,8 +1531,7 @@ namespace GUI_ASTERIX
                     "Altitudes consultadas: corregidas por QNH.");
 
                 texto.AppendLine(
-                    "IAS de nivel: original, interpolada hasta 20 s " +
-                    "o muestra cercana hasta 6 s.");
+                    "IAS: primera muestra válida desde cada nivel.");
 
                 MessageBox.Show(
                     ventana,
@@ -1600,72 +1609,62 @@ namespace GUI_ASTERIX
             if (encontrados.Count == 0)
             {
                 texto.AppendLine(
-                    indicativo +
-                    ": no encontrado en el estudio NADP.");
+                    indicativo + ": no encontrado.");
 
                 texto.AppendLine();
+
                 return;
             }
 
-            foreach (ResultadoNADP resultado in encontrados)
+            foreach (ResultadoNADP r in encontrados)
             {
-                NivelNADP nivel = resultado.nivel800;
-
                 texto.AppendLine(
                     indicativo +
                     " | ATOT: " +
-                    HoraEstadisticasNADP(resultado.plan.atot));
+                    HoraEstadisticasNADP(r.plan.atot));
 
                 texto.AppendLine(
-                    "Hora cruce 800 ft: " +
-                    HoraEstadisticasNADP(nivel.tiempoNivel));
+                    "Primera detección 800 ft: " +
+                    HoraEstadisticasNADP(
+                        r.nivel800.tiempoNivel));
 
                 texto.AppendLine(
-                    "IAS en nivel800: " +
-                    NumeroEstadisticasNADP(nivel.iasEnNivel) +
-                    " kt");
+                    "IAS800: " +
+                    NumeroEstadisticasNADP(
+                        r.nivel800.ias) + " kt");
 
                 texto.AppendLine(
-                    "Método IAS800: " +
-                    nivel.metodoIASEnNivel);
-
-                if (double.IsFinite(nivel.iasEnNivel))
-                {
-                    texto.AppendLine(
-                        "Hora IAS anterior: " +
-                        HoraEstadisticasNADP(
-                            nivel.tiempoIASNivelAnterior));
-
-                    texto.AppendLine(
-                        "Hora IAS posterior: " +
-                        HoraEstadisticasNADP(
-                            nivel.tiempoIASNivelPosterior));
-                }
+                    "Timestamp IAS800: " +
+                    HoraEstadisticasNADP(
+                        r.nivel800.tiempoIAS));
 
                 texto.AppendLine(
-                    "Primera IAS real posterior: " +
-                    NumeroEstadisticasNADP(nivel.ias) +
-                    " kt");
+                    "Altura muestra: " +
+                    NumeroEstadisticasNADP(
+                        r.nivel800.alturaAAL) + " ft AAL");
 
                 texto.AppendLine(
-                    "Timestamp muestra IAS posterior: " +
-                    HoraEstadisticasNADP(nivel.tiempoIAS));
+                    "IAS3000: " +
+                    NumeroEstadisticasNADP(
+                        r.nivel3000.ias) + " kt");
 
                 texto.AppendLine(
-                    "Altitud muestra IAS posterior: " +
-                    NumeroEstadisticasNADP(nivel.altitudIAS) +
-                    " ft QNH");
+                    "Timestamp IAS3000: " +
+                    HoraEstadisticasNADP(
+                        r.nivel3000.tiempoIAS));
 
                 texto.AppendLine(
-                    "Retardo respecto al cruce: " +
-                    NumeroEstadisticasNADP(nivel.retardoIAS) +
-                    " s");
+                    "Altura muestra: " +
+                    NumeroEstadisticasNADP(
+                        r.nivel3000.alturaAAL) + " ft AAL");
 
-                if (!double.IsFinite(nivel.iasEnNivel))
-                {
-                    texto.AppendLine(
-                        "Estado: " + nivel.estado);
-                }
+                texto.AppendLine(
+                    "Diferencia IAS: " +
+                    NumeroEstadisticasNADP(
+                        r.diferenciaIAS) + " kt");
+
+                texto.AppendLine(
+                    "Clasificación: " + r.nadp);
 
                 texto.AppendLine();
             }
@@ -2260,18 +2259,34 @@ namespace GUI_ASTERIX
                     resultados.Count(r =>
                         r.plan.pistaDespegue == "06R"));
 
-                texto.AppendLine(
-                    "Paso por filtro/plano: " +
-                    resultados.Count(r => r.pasaPorTHR == true) +
-                    " | Sin paso observado: " +
-                    resultados.Count(r => r.pasaPorTHR == false) +
-                    " | Indeterminados: " +
-                    resultados.Count(r => r.pasaPorTHR == null));
+                texto.AppendLine();
 
                 texto.AppendLine(
-                    "Cruce del plano THR confirmado: " +
+                    "PASA: " +
                     resultados.Count(r =>
-                        r.pasoPorPlanoTHR == true));
+                        r.pasaPorTHR == true));
+
+                texto.AppendLine(
+                    "NO PASA: " +
+                    resultados.Count(r =>
+                        r.pasaPorTHR == false));
+
+                texto.AppendLine(
+                    "DATOS INSUFICIENTES: " +
+                    resultados.Count(r =>
+                        r.pasaPorTHR == null));
+
+                texto.AppendLine();
+
+                texto.AppendLine(
+                    "Con IAS disponible: " +
+                    resultados.Count(r =>
+                        double.IsFinite(r.ias)));
+
+                texto.AppendLine(
+                    "Con altitud disponible: " +
+                    resultados.Count(r =>
+                        double.IsFinite(r.altitudQNH)));
 
                 texto.AppendLine();
 
@@ -2310,26 +2325,24 @@ namespace GUI_ASTERIX
                         texto.AppendLine(
                             indicativo +
                             " [" + resultado.plan.pistaDespegue + "]" +
-                            " | Pasa filtro: " +
-                            Booleano(resultado.pasaPorTHR) +
-                            " | Plano: " +
-                            Booleano(resultado.pasoPorPlanoTHR));
+                            " | " + resultado.estado);
 
-                        texto.AppendLine(
-                            "IAS: " + Numero(resultado.ias) +
-                            " kt | Altitud QNH: " +
-                            Numero(resultado.altitudQNH) +
-                            " ft");
-
-                        texto.AppendLine(
-                            "Timestamp: " +
-                            Hora(resultado.tiempoPaso) +
-                            " | " + resultado.tipoMedidaTHR);
-
-                        if (resultado.pasaPorTHR != true)
+                        if (resultado.pasaPorTHR == true)
                         {
                             texto.AppendLine(
-                                "Estado: " + resultado.estado);
+                                "IAS: " +
+                                Numero(resultado.ias) +
+                                " kt | Altitud QNH: " +
+                                Numero(resultado.altitudQNH) +
+                                " ft");
+
+                            texto.AppendLine(
+                                "Timestamp: " +
+                                Hora(resultado.tiempoPaso));
+
+                            texto.AppendLine(
+                                "Muestras dentro del filtro: " +
+                                resultado.muestrasDentroFiltro);
                         }
 
                         texto.AppendLine();
@@ -2367,7 +2380,7 @@ namespace GUI_ASTERIX
                     "IAS en kt. Altitud corregida por QNH en ft.");
 
                 texto.AppendLine(
-                    "NO DETERMINABLE no equivale a False.");
+                    "Muestra radar original dentro del filtro.");
 
                 MessageBox.Show(
                     ventana,

@@ -71,51 +71,44 @@ namespace GUI_ASTERIX
                     guardar.FileName,
                     resultados);
 
-                int conAmbasIAS = resultados.Count(r =>
-                    double.IsFinite(r.nivel800.ias) &&
-                    double.IsFinite(r.nivel3000.ias));
-
                 int nadp1 = resultados.Count(r =>
-                    r.nadp == "NADP 1");
+    r.nadp == "NADP 1");
 
                 int nadp2 = resultados.Count(r =>
                     r.nadp == "NADP 2");
 
-                int noEvaluables = resultados.Count(r =>
-                    r.nadp == "NO EVALUABLE");
+                int sinDatos = resultados.Count(r =>
+                    r.nadp == "SIN DATOS");
 
-                int noConcluyentes = resultados.Count(r =>
-                    r.nadp == "NO CONCLUYENTE");
+                int clasificados = nadp1 + nadp2;
 
-                int conV2 = resultados.Count(r =>
-                    double.IsFinite(r.v2Adoptada));
-
-                int noClarosEntreMuestras = resultados.Count(r =>
-                    r.nadp == "NO CLARO, aceleracion entre muestras");
+                double porcentajeClasificados =
+                    resultados.Count > 0
+                    ? 100.0 * clasificados / resultados.Count
+                    : 0;
 
                 MessageBox.Show(
-                     ventana,
-                     "CSV NADP guardado correctamente.\n\n" +
-                     "Planes 24L exportados: " + resultados.Count +
-                     "\nCon ambas IAS disponibles: " + conAmbasIAS +
-                     "\nCon V2 adoptada: " +
-                         resultados.Count(r => double.IsFinite(r.v2Adoptada)) +
-                     "\nUmbral diferencia IAS: " +
-                         AnalizadorNADP.umbralDiferenciaIAS + " kt" +
+                    ventana,
+                    "CSV NADP guardado correctamente.\n\n" +
 
-                     "\nLimite de aumento entre muestras iniciales: " +
-                         AnalizadorNADP.limiteIncrementoInicialKt + " kt" +
-                     "\nNADP 1 estimado: " + nadp1 +
-                     "\nNADP 2 estimado: " + nadp2 +
-                     "\nNo concluyentes: " +
-                         resultados.Count(r => r.nadp == "NO CONCLUYENTE") +
-                     "\nNo claros por aceleracion entre muestras: " +
-                         resultados.Count(r =>
-                             r.nadp == "NO CLARO, aceleracion entre muestras") +
-                     "\nNo evaluables: " + noEvaluables,
-                     "Resultados NADP",
-                     MessageBoxButtons.OK,
-                     MessageBoxIcon.Information);
+                    "Despegues 24L: " + resultados.Count +
+
+                    "\nUmbral diferencia IAS: " +
+                    AnalizadorNADP.umbralDiferenciaIAS + " kt" +
+
+                    "\n\nNADP 1: " + nadp1 +
+                    "\nNADP 2: " + nadp2 +
+                    "\nSIN DATOS: " + sinDatos +
+
+                    "\n\nTotal clasificados: " +
+                    clasificados +
+
+                    "\nPorcentaje clasificado: " +
+                    porcentajeClasificados.ToString("F2") + " %",
+
+                    "Resultados NADP",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Information);
             }
 
             catch (Exception ex)

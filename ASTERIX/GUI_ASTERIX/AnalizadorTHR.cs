@@ -39,147 +39,90 @@ namespace P3
 
     public class ResultadoTHR
     {
-        public string origenQNH { get; set; } = "N/A";
-
-        public double qnhAnterior { get; set; } = double.NaN;
-
-        public double qnhPosterior { get; set; } = double.NaN;
-        public PlanVueloP3 plan { get; set; } = new PlanVueloP3();
+        public PlanVueloP3 plan { get; set; } =
+            new PlanVueloP3();
 
         public bool? pasaPorTHR { get; set; }
 
-        public string estado { get; set; } = "SIN ANALIZAR";
-        public string metodoPaso { get; set; } = "N/A";
-        public string umbralSobrevolado { get; set; } = "N/A";
+        public string estado =>
+            pasaPorTHR switch
+            {
+                true => "PASA",
+                false => "NO PASA",
+                null => "DATOS INSUFICIENTES"
+            };
+
+        public string umbralSobrevolado { get; set; } =
+            "N/A";
 
         public int muestrasPosicion { get; set; }
+
         public int muestrasDentroFiltro { get; set; }
 
-        public double tiempoPaso { get; set; } = double.NaN;
-        public double tiempoPosicionAnterior { get; set; } = double.NaN;
-        public double tiempoPosicionPosterior { get; set; } = double.NaN;
+        public double tiempoPaso { get; set; } =
+            double.NaN;
 
-        public double latitud { get; set; } = double.NaN;
-        public double longitud { get; set; } = double.NaN;
+        public double latitud { get; set; } =
+            double.NaN;
 
-        public double x { get; set; } = double.NaN;
-        public double y { get; set; } = double.NaN;
+        public double longitud { get; set; } =
+            double.NaN;
 
-        public double distanciaLongitudinal { get; set; } = double.NaN;
-        public double distanciaLateral { get; set; } = double.NaN;
+        public double x { get; set; } =
+            double.NaN;
 
-        public double ias { get; set; } = double.NaN;
-        public string metodoIAS { get; set; } = "N/A";
+        public double y { get; set; } =
+            double.NaN;
 
-        public double tiempoIASAnterior { get; set; } = double.NaN;
-        public double tiempoIASPosterior { get; set; } = double.NaN;
+        public double distanciaLongitudinal { get; set; } =
+            double.NaN;
 
-        public double altitudQNH { get; set; } = double.NaN;
-        public string metodoAltitud { get; set; } = "N/A";
+        public double distanciaLateral { get; set; } =
+            double.NaN;
 
-        public double tiempoAltitudAnterior { get; set; } = double.NaN;
-        public double tiempoAltitudPosterior { get; set; } = double.NaN;
-        public bool? giroPrevioSinPaso { get; set; }
+        public double ias { get; set; } =
+            double.NaN;
 
-        public string metodoGiroPrevio { get; set; } = "NO EVALUADO";
+        public double altitudQNH { get; set; } =
+            double.NaN;
 
-        public double tiempoAnteriorGiro { get; set; } = double.NaN;
-        public double tiempoPosteriorGiro { get; set; } = double.NaN;
-        public double tiempoConfirmacionGiro { get; set; } = double.NaN;
+        public double qnhUtilizado { get; set; } =
+            double.NaN;
 
-        public double tiempoSalidaCorredor { get; set; } = double.NaN;
+        public string origenQNH { get; set; } =
+            "N/A";
 
-        public double longitudinalSalidaCorredor { get; set; } = double.NaN;
-        public double lateralSalidaCorredor { get; set; } = double.NaN;
+        // Compatibilidad con ComprobacionesP3.
 
-        public double cambioDerrotaGiro { get; set; } = double.NaN;
-        // True: cruce del plano dentro del filtro confirmado.
-        // False: no hubo paso por el filtro en el tramo evaluado.
-        // Null: no se puede determinar el paso por el plano.
-        public bool? pasoPorPlanoTHR
-        {
-            get
-            {
-                if (pasaPorTHR == true)
-                {
-                    if (string.Equals(
-                        metodoPaso,
-                        "INTERPOLACION EN PLANO DEL UMBRAL",
-                        StringComparison.Ordinal))
-                    {
-                        return true;
-                    }
+        public string metodoIAS =>
+            double.IsFinite(ias)
+            ? "MUESTRA ORIGINAL"
+            : "N/A";
 
-                    // Pasar por el rectángulo no demuestra
-                    // haber cruzado el plano del umbral dentro de él.
-                    return null;
-                }
+        public string metodoAltitud =>
+            double.IsFinite(altitudQNH)
+            ? "MUESTRA ORIGINAL"
+            : "N/A";
 
-                if (pasaPorTHR == false)
-                    return false;
+        public double tiempoIASAnterior =>
+            double.IsFinite(ias)
+            ? tiempoPaso
+            : double.NaN;
 
-                return null;
-            }
-        }
+        public double tiempoIASPosterior =>
+            tiempoIASAnterior;
 
-        public string tipoMedidaTHR
-        {
-            get
-            {
-                if (pasaPorTHR == true)
-                {
-                    return pasoPorPlanoTHR == true
-                        ? "PLANO THR"
-                        : "FILTRO GEOGRAFICO";
-                }
+        public double tiempoAltitudAnterior =>
+            double.IsFinite(altitudQNH)
+            ? tiempoPaso
+            : double.NaN;
 
-                if (giroPrevioSinPaso == true)
-                    return "GIRO PREVIO SIN PASO";
-
-                if (pasaPorTHR == false)
-                    return "SIN PASO OBSERVADO";
-
-                return "DATOS INSUFICIENTES";
-            }
-        }
-
-        // Duración del intervalo de posiciones utilizado.
-        // Cero cuando se utiliza una muestra original.
-        public double intervaloPosicionPaso
-        {
-            get
-            {
-                if (!double.IsFinite(tiempoPosicionAnterior) ||
-                    !double.IsFinite(tiempoPosicionPosterior) ||
-                    tiempoPosicionPosterior < tiempoPosicionAnterior)
-                {
-                    return double.NaN;
-                }
-
-                return tiempoPosicionPosterior -
-                       tiempoPosicionAnterior;
-            }
-        }
+        public double tiempoAltitudPosterior =>
+            tiempoAltitudAnterior;
     }
 
     public static class AnalizadorTHR
     {
-        // Criterios iniciales para confirmar un giro que evita el filtro.
-        private const double margenInteriorCorredorTHR = 5.0;
-        private const double margenExteriorCorredorTHR = 10.0;
-        private const double margenAntesFiltroTHR = 5.0;
-
-        private const double alejamientoConfirmacionTHR = 10.0;
-        private const double desplazamientoMinimoGiroTHR = 25.0;
-
-        private const double desviacionInicialGiroTHR = 3.0;
-        private const double desviacionConfirmadaGiroTHR = 5.0;
-        private const double cambioMinimoDerrotaTHR = 3.0;
-
-        private const double velocidadAngularMaximaGiroTHR = 6.0;
-
-        // Control de saltos de posición: metros por segundo.
-        private const double velocidadMaximaPosicionTHR = 350.0;
         // Coordenadas indicadas en el enunciado.
         private const double latitudTHR24L =
             41.0 + 17.0 / 60.0 + 31.99 / 3600.0;
@@ -498,12 +441,9 @@ namespace P3
             }
         }
 
-        private const double huecoMaximoTHR = 12.5;
-
-        // Si no es posible interpolar un dato, se admite una muestra
-        // original próxima, identificándola expresamente en el CSV.
-        private const double cercaniaMaximaDatoTHR = 4.5;
-        private const double cercaniaMaximaIASTHR = 6.0;
+        // ==========================================
+        // ANALISIS DEL PASO POR EL FILTRO THR
+        // ==========================================
 
         public static List<ResultadoTHR> Analizar(
             IEnumerable<AvionSimulacion> aviones,
@@ -540,62 +480,80 @@ namespace P3
                 var zona = zonasPorPista[
                     avion.planVuelo.pistaDespegue.Trim()];
 
-                resultado.umbralSobrevolado = zona.umbralSobrevolado;
+                resultado.umbralSobrevolado =
+                    zona.umbralSobrevolado;
 
                 double atot = avion.planVuelo.atot;
 
-                if (!double.IsFinite(atot) || atot < 0)
+                if (!double.IsFinite(atot) ||
+                    atot < 0 ||
+                    atot >= 86400)
                 {
-                    resultado.estado = "DATOS INSUFICIENTES: ATOT NO VALIDO";
                     continue;
                 }
 
-                // Todas las detecciones radar asociadas al vuelo.
-                var datosRadar = (
-                    avion.mensajesRadarP3 ?? new List<Mensaje>())
-                    .Where(m => m != null && m.categoria == 48)
+                double semilongitud =
+                    zona.longitudMetros / 2.0;
+
+                double semianchura =
+                    zona.anchuraMetros / 2.0;
+
+                // Obtener muestras radar originales
+                // posteriores al despegue.
+
+                var datos = (
+                    avion.mensajesRadarP3 ??
+                    new List<Mensaje>())
+
+                    .Where(m =>
+                        m != null &&
+                        m.categoria == 48)
+
                     .Select(m => m.tira)
+
                     .OfType<TiraDatosDecod048>()
+
                     .Where(d =>
                         double.IsFinite(d.TimeOfDay) &&
-                        d.TimeOfDay >= atot - 6.0)
-                    .OrderBy(d => d.TimeOfDay)
-                    .ToList();
-
-                // Detecciones utilizadas para calcular la trayectoria
-                // y confirmar el paso por el THR.
-                var datos = datosRadar
-                    .Where(d =>
                         d.TimeOfDay >= atot &&
+
                         d.CommACAScapability != null &&
+
                         (d.CommACAScapability.STAT == 0 ||
-                         d.CommACAScapability.STAT == 2))
-                    .ToList();
+                         d.CommACAScapability.STAT == 2) &&
 
-                var posiciones = new List<(
-                    double tiempo,
-                    double latitud,
-                    double longitud,
-                    double s,
-                    double q)>();
-
-                var datosPosicion = datos
-                    .Where(d =>
                         d.PositionCorrectedLatLonAlt != null &&
                         d.PositionCorrectedLatLonAlt.Count >= 2 &&
-                        double.IsFinite(d.PositionCorrectedLatLonAlt[0]) &&
-                        double.IsFinite(d.PositionCorrectedLatLonAlt[1]) &&
+
+                        double.IsFinite(
+                            d.PositionCorrectedLatLonAlt[0]) &&
+
+                        double.IsFinite(
+                            d.PositionCorrectedLatLonAlt[1]) &&
+
                         d.PositionCorrectedLatLonAlt[0] >= -90 &&
                         d.PositionCorrectedLatLonAlt[0] <= 90 &&
+
                         d.PositionCorrectedLatLonAlt[1] >= -180 &&
                         d.PositionCorrectedLatLonAlt[1] <= 180)
-                    .GroupBy(d => d.TimeOfDay)
-                    .Select(g => g.First());
 
-                foreach (var dato in datosPosicion)
+                    .OrderBy(d => d.TimeOfDay)
+
+                    .ToList();
+
+                bool hayAntes = false;
+                bool hayDurante = false;
+                bool hayDespues = false;
+
+                foreach (var dato in datos)
                 {
-                    double latitud = dato.PositionCorrectedLatLonAlt[0];
-                    double longitud = dato.PositionCorrectedLatLonAlt[1];
+                    double latitud =
+                        dato.PositionCorrectedLatLonAlt[0];
+
+                    double longitud =
+                        dato.PositionCorrectedLatLonAlt[1];
+
+                    // Proyección estereográfica.
 
                     var punto = Proyectar(
                         latitud,
@@ -608,719 +566,159 @@ namespace P3
                         continue;
                     }
 
+                    resultado.muestrasPosicion++;
+
+                    // Distancia respecto al centro del filtro.
+
                     double dx = punto.x - zona.centroX;
+
                     double dy = punto.y - zona.centroY;
 
-                    // s: distancia longitudinal al centro del filtro.
-                    // q: distancia lateral al eje.
+                    // Distancia longitudinal.
+
                     double s =
                         dx * zona.ejeX +
                         dy * zona.ejeY;
+
+                    // Distancia lateral.
 
                     double q =
                         dx * (-zona.ejeY) +
                         dy * zona.ejeX;
 
-                    posiciones.Add((
-                        dato.TimeOfDay,
-                        latitud,
-                        longitud,
-                        s,
-                        q));
-                }
+                    // Comprobar cobertura de la zona.
 
-                resultado.muestrasPosicion = posiciones.Count;
-
-                double semilongitud = zona.longitudMetros / 2.0;
-                double semianchura = zona.anchuraMetros / 2.0;
-
-                int mejorPrioridad = 0;
-                double mejorDistancia = double.PositiveInfinity;
-
-                // Guarda un único candidato.
-                // Prioridad 3: cruce del plano central del umbral.
-                // Prioridad 2: posición interpolada dentro del filtro.
-                // Prioridad 1: muestra original dentro del filtro.
-                void Considerar(
-                    double tiempo,
-                    double latitud,
-                    double longitud,
-                    double s,
-                    double q,
-                    double tiempoAnterior,
-                    double tiempoPosterior,
-                    string metodo,
-                    int prioridad)
-                {
-                    double distancia = Math.Sqrt(s * s + q * q);
-
-                    if (prioridad < mejorPrioridad)
-                        return;
-
-                    if (prioridad == mejorPrioridad &&
-                        distancia >= mejorDistancia)
+                    if (s < -semilongitud)
                     {
-                        return;
+                        hayAntes = true;
+                    }
+                    else if (s <= semilongitud)
+                    {
+                        if (hayAntes)
+                            hayDurante = true;
+                    }
+                    else if (hayDurante)
+                    {
+                        hayDespues = true;
                     }
 
-                    mejorPrioridad = prioridad;
-                    mejorDistancia = distancia;
+                    // Comprobar si la muestra original
+                    // está dentro del rectángulo.
+
+                    bool dentroFiltro =
+                        Math.Abs(s) <= semilongitud &&
+                        Math.Abs(q) <= semianchura;
+
+                    if (!dentroFiltro)
+                        continue;
+
+                    resultado.muestrasDentroFiltro++;
+
+                    // Obtener IAS original del BDS 6.0.
+
+                    double ias =
+                        dato.ModeS?.BDS60?.IAS ?? double.NaN;
+
+                    bool iasValida =
+                        double.IsFinite(ias) && ias > 0;
+
+                    // Comprobar altitud corregida por QNH.
+
+                    bool altitudValida =
+                        dato.FL != null &&
+                        dato.FL.V == 0 &&
+                        double.IsFinite(dato.altitudQNHFt);
+
+                    // Comprobar si ya tenemos una muestra completa.
+
+                    bool resultadoCompleto =
+                        double.IsFinite(resultado.ias) &&
+                        double.IsFinite(resultado.altitudQNH);
+
+                    // Si ya tenemos ambos datos, conservarlos.
+
+                    if (resultadoCompleto)
+                        continue;
+
+                    // Si ya tenemos una detección, únicamente sustituirla
+                    // cuando la nueva muestra tenga ambos datos.
+
+                    if (resultado.pasaPorTHR == true &&
+                        !(iasValida && altitudValida))
+                    {
+                        continue;
+                    }
+
+                    // ==========================================
+                    // GUARDAR MUESTRA DENTRO DEL FILTRO
+                    // ==========================================
 
                     resultado.pasaPorTHR = true;
-                    resultado.metodoPaso = metodo;
 
-                    resultado.tiempoPaso = tiempo;
-                    resultado.tiempoPosicionAnterior = tiempoAnterior;
-                    resultado.tiempoPosicionPosterior = tiempoPosterior;
+                    resultado.tiempoPaso = dato.TimeOfDay;
 
                     resultado.latitud = latitud;
                     resultado.longitud = longitud;
 
+                    resultado.x = punto.x;
+                    resultado.y = punto.y;
+
                     resultado.distanciaLongitudinal = s;
                     resultado.distanciaLateral = q;
 
-                    resultado.x =
-                        zona.centroX +
-                        s * zona.ejeX -
-                        q * zona.ejeY;
+                    // IAS.
 
-                    resultado.y =
-                        zona.centroY +
-                        s * zona.ejeY +
-                        q * zona.ejeX;
-                }
-
-                foreach (var punto in posiciones)
-                {
-                    if (Math.Abs(punto.s) <= semilongitud &&
-                        Math.Abs(punto.q) <= semianchura)
-                    {
-                        resultado.muestrasDentroFiltro++;
-
-                        Considerar(
-                            punto.tiempo,
-                            punto.latitud,
-                            punto.longitud,
-                            punto.s,
-                            punto.q,
-                            punto.tiempo,
-                            punto.tiempo,
-                            "MUESTRA ORIGINAL DENTRO FILTRO",
-                            1);
-                    }
-                }
-
-                bool hayHuecos =
-                    posiciones.Count > 0 &&
-                    posiciones[0].tiempo - atot > huecoMaximoTHR;
-
-                for (int i = 1; i < posiciones.Count; i++)
-                {
-                    var anterior = posiciones[i - 1];
-                    var posterior = posiciones[i];
-
-                    double dt = posterior.tiempo - anterior.tiempo;
-
-                    if (dt <= 0)
-                        continue;
-
-                    if (dt > huecoMaximoTHR)
-                    {
-                        hayHuecos = true;
-                        continue;
-                    }
-
-                    double ds = posterior.s - anterior.s;
-                    double dq = posterior.q - anterior.q;
-
-                    double entrada = 0.0;
-                    double salida = 1.0;
-
-                    // Recortar el tramo contra los dos límites
-                    // longitudinales y los dos laterales del rectángulo.
-                    if (!RecortarEjeTHR(
-                            anterior.s, ds, semilongitud,
-                            ref entrada, ref salida) ||
-                        !RecortarEjeTHR(
-                            anterior.q, dq, semianchura,
-                            ref entrada, ref salida))
-                    {
-                        continue;
-                    }
-
-                    double fraccion;
-                    int prioridad;
-                    string metodo;
-
-                    // Preferir el cruce del plano s = 0 en el
-                    // sentido de despegue, si cae dentro del filtro.
-                    double fraccionPlano = ds > 0
-                        ? -anterior.s / ds
+                    resultado.ias = iasValida
+                        ? ias
                         : double.NaN;
 
-                    if (double.IsFinite(fraccionPlano) &&
-                        fraccionPlano >= entrada &&
-                        fraccionPlano <= salida)
-                    {
-                        fraccion = fraccionPlano;
-                        prioridad = 3;
+                    // Altitud QNH.
 
-                        metodo =
-                            "INTERPOLACION EN PLANO DEL UMBRAL";
-                    }
-                    else
-                    {
-                        // Si no cruza el plano, tomar el punto del
-                        // tramo interior más próximo al centro.
-                        double denominador = ds * ds + dq * dq;
+                    resultado.altitudQNH = altitudValida
+                        ? dato.altitudQNHFt
+                        : double.NaN;
 
-                        fraccion = denominador > 0
-                            ? -(anterior.s * ds + anterior.q * dq) /
-                                denominador
-                            : entrada;
+                    // Información QNH.
 
-                        fraccion = Math.Clamp(
-                            fraccion, entrada, salida);
+                    resultado.qnhUtilizado = altitudValida
+                        ? dato.qnhUtilizado
+                        : double.NaN;
 
-                        prioridad = 2;
-
-                        metodo =
-                            "INTERPOLACION DENTRO FILTRO";
-                    }
-
-                    Considerar(
-                        anterior.tiempo + fraccion * dt,
-
-                        anterior.latitud +
-                            fraccion * (posterior.latitud - anterior.latitud),
-
-                        anterior.longitud +
-                            fraccion * (posterior.longitud - anterior.longitud),
-
-                        anterior.s + fraccion * ds,
-                        anterior.q + fraccion * dq,
-
-                        anterior.tiempo,
-                        posterior.tiempo,
-
-                        metodo,
-                        prioridad);
+                    resultado.origenQNH = altitudValida
+                        ? (dato.qnhEstimadoAeropuerto
+                            ? "ESTIMADO AEROPUERTO"
+                            : "QNH DISPONIBLE")
+                        : "N/A";
                 }
+
+                // ==========================================
+                // CLASIFICACION FINAL
+                // ==========================================
 
                 if (resultado.pasaPorTHR == true)
-                {
-                    // Seleccionar las detecciones útiles para obtener
-                    // IAS y altitud alrededor del paso por el THR.
-                    var datosMedidas = datosRadar
-                        .Where(d =>
-                        {
-                            if (d.CommACAScapability == null)
-                                return false;
-
-                            int stat = d.CommACAScapability.STAT;
-
-                            bool enVuelo =
-                                stat == 0 || stat == 2;
-
-                            bool enTierra =
-                                stat == 1 || stat == 3;
-
-                            // Mantener todas las muestras válidas
-                            // utilizadas anteriormente.
-                            if (enVuelo && d.TimeOfDay >= atot)
-                                return true;
-
-                            // Admitir muestras adicionales próximas
-                            // al instante que estamos estudiando.
-                            bool cercana =
-                                Math.Abs(
-                                    d.TimeOfDay -
-                                    resultado.tiempoPaso) <= huecoMaximoTHR;
-
-                            return cercana &&
-                                   d.TimeOfDay <= resultado.tiempoPaso &&
-                                   (enVuelo || enTierra);
-                        })
-                        .ToList();
-                    resultado.giroPrevioSinPaso = false;
-                    resultado.metodoGiroPrevio =
-                        "NO APLICA: PASO POR FILTRO DETECTADO";
-                    resultado.ias = EstimarDatoTHR(
-                        datosMedidas,
-                        d =>
-                        {
-                            double ias =
-                                d.ModeS?.BDS60?.IAS ?? double.NaN;
-
-                            return double.IsFinite(ias) && ias > 0
-                                ? ias
-                                : double.NaN;
-                        },
-                        resultado.tiempoPaso,
-                        out string metodoIAS,
-                        out double tiempoIASAnterior,
-                        out double tiempoIASPosterior,
-                        cercaniaMaximaIASTHR);
-
-                    resultado.metodoIAS = metodoIAS;
-                    resultado.tiempoIASAnterior = tiempoIASAnterior;
-                    resultado.tiempoIASPosterior = tiempoIASPosterior;
-
-                    resultado.altitudQNH = EstimarDatoTHR(
-                        datosMedidas,
-                        d => d.FL != null &&
-                             d.FL.V == 0 &&
-                             double.IsFinite(d.altitudQNHFt)
-                            ? d.altitudQNHFt
-                            : double.NaN,
-                        resultado.tiempoPaso,
-                        out string metodoAltitud,
-                        out double tiempoAltitudAnterior,
-                        out double tiempoAltitudPosterior);
-
-                    resultado.metodoAltitud = metodoAltitud;
-                    resultado.tiempoAltitudAnterior = tiempoAltitudAnterior;
-                    resultado.tiempoAltitudPosterior = tiempoAltitudPosterior;
-
-                    if (double.IsFinite(resultado.altitudQNH))
-                    {
-                        var muestrasAltitud = datosMedidas
-                            .Where(d =>
-                                d.FL != null &&
-                                d.FL.V == 0 &&
-                                double.IsFinite(d.altitudQNHFt))
-                            .GroupBy(d => d.TimeOfDay)
-                            .Select(g => g.First())
-                            .ToList();
-
-                        var anterior = muestrasAltitud
-                            .FirstOrDefault(d =>
-                                Math.Abs(
-                                    d.TimeOfDay -
-                                    tiempoAltitudAnterior) < 0.001);
-
-                        var posterior = muestrasAltitud
-                            .FirstOrDefault(d =>
-                                Math.Abs(
-                                    d.TimeOfDay -
-                                    tiempoAltitudPosterior) < 0.001);
-
-                        bool estimadoAnterior =
-                            anterior?.qnhEstimadoAeropuerto == true;
-
-                        bool estimadoPosterior =
-                            posterior?.qnhEstimadoAeropuerto == true;
-
-                        resultado.qnhAnterior =
-                            anterior?.qnhUtilizado ?? double.NaN;
-
-                        resultado.qnhPosterior =
-                            posterior?.qnhUtilizado ?? double.NaN;
-
-                        if (anterior == null || posterior == null)
-                        {
-                            resultado.origenQNH = "NO DETERMINABLE";
-                        }
-                        else if (estimadoAnterior && estimadoPosterior)
-                        {
-                            resultado.origenQNH = "ESTIMADO AEROPUERTO";
-                        }
-                        else if (estimadoAnterior || estimadoPosterior)
-                        {
-                            resultado.origenQNH = "COMBINADO";
-                        }
-                        else
-                        {
-                            resultado.origenQNH = "REFERENCIA ORIGINAL";
-                        }
-                    }
-
-                    resultado.estado =
-                        double.IsFinite(resultado.ias) &&
-                        double.IsFinite(resultado.altitudQNH)
-                        ? "PASO DETECTADO"
-                        : "PASO DETECTADO CON DATOS PARCIALES";
-
                     continue;
-                }
 
-                // Este punto solo se alcanza cuando no se ha detectado paso.
-                bool giroConfirmado = IntentarDetectarGiroPrevioTHR(
-                    posiciones,
-                    zona,
-                    atot,
-                    resultado);
+                // Se ha observado el tramo correspondiente
+                // al filtro, pero fuera de sus límites laterales.
 
-                if (giroConfirmado)
+                if (hayAntes && hayDurante && hayDespues)
                 {
                     resultado.pasaPorTHR = false;
-                    resultado.giroPrevioSinPaso = true;
-
-                    resultado.estado =
-                        "GIRA ANTES DEL FILTRO: ESTIMADO POR TRAYECTORIA";
                 }
                 else
                 {
-                    // No confirmar giro por el simple hecho de no ver un paso.
-                    resultado.giroPrevioSinPaso = null;
+                    // No existe cobertura suficiente.
 
-                    resultado.metodoGiroPrevio =
-                        "SIN EVIDENCIA SUFICIENTE PARA CONFIRMAR GIRO PREVIO";
-
-                    if (posiciones.Count < 2)
-                    {
-                        resultado.estado =
-                            "DATOS INSUFICIENTES: POSICION";
-                    }
-                    else if (hayHuecos)
-                    {
-                        resultado.estado =
-                            "DATOS INSUFICIENTES: COBERTURA O CONTINUIDAD";
-                    }
-                    else if (posiciones[0].s > -semilongitud ||
-                             posiciones[posiciones.Count - 1].s < semilongitud)
-                    {
-                        resultado.estado =
-                            "DATOS INSUFICIENTES: TRAMO NO CUBRE LA ZONA";
-                    }
-                    else
-                    {
-                        resultado.pasaPorTHR = false;
-
-                        resultado.estado =
-                            "NO PASO OBSERVADO: GIRO PREVIO NO CONFIRMADO";
-                    }
+                    resultado.pasaPorTHR = null;
                 }
             }
 
             return resultados;
         }
-        private static bool IntentarDetectarGiroPrevioTHR(
-    List<(
-        double tiempo,
-        double latitud,
-        double longitud,
-        double s,
-        double q)> posiciones,
-    ZonaTHR zona,
-    double atot,
-    ResultadoTHR resultado)
-        {
-            if (posiciones.Count < 3)
-                return false;
-
-            double semilongitud = zona.longitudMetros / 2.0;
-            double semianchura = zona.anchuraMetros / 2.0;
-
-            if (semianchura <= margenInteriorCorredorTHR)
-                return false;
-
-            // Necesitamos observar el vuelo antes del filtro.
-            // Una captura que empieza después no demuestra un giro previo.
-            if (posiciones[0].s >= -semilongitud)
-                return false;
-
-            if (posiciones[0].tiempo - atot > huecoMaximoTHR)
-                return false;
-
-            // Exigir cobertura hasta superar longitudinalmente la zona.
-            // Esto evita concluir a partir de un recorrido que se corta.
-            int indiceCobertura = -1;
-
-            for (int i = 0; i < posiciones.Count; i++)
-            {
-                if (posiciones[i].s >= semilongitud)
-                {
-                    indiceCobertura = i;
-                    break;
-                }
-            }
-
-            if (indiceCobertura < 2)
-                return false;
-
-            // No unir posiciones a través de huecos durante el tramo
-            // necesario para decidir si el avión evitó el filtro.
-            for (int i = 1; i <= indiceCobertura; i++)
-            {
-                double dt =
-                    posiciones[i].tiempo -
-                    posiciones[i - 1].tiempo;
-
-                if (dt <= 0 || dt > huecoMaximoTHR)
-                    return false;
-            }
-
-            // Tres posiciones originales:
-            // anterior -> salida lateral -> confirmación.
-            for (int i = 0; i + 2 <= indiceCobertura; i++)
-            {
-                var anterior = posiciones[i];
-                var posterior = posiciones[i + 1];
-                var confirmacion = posiciones[i + 2];
-
-                // La posición anterior debe estar antes de la entrada
-                // y dentro del corredor longitudinal de la pista.
-                if (anterior.s >= -semilongitud ||
-                    Math.Abs(anterior.q) >
-                        semianchura - margenInteriorCorredorTHR)
-                {
-                    continue;
-                }
-
-                int lado = Math.Sign(posterior.q);
-
-                if (lado == 0)
-                    continue;
-
-                // Segunda posición suficientemente fuera del corredor.
-                if (Math.Abs(posterior.q) <
-                    semianchura + margenExteriorCorredorTHR)
-                {
-                    continue;
-                }
-
-                // La tercera debe confirmar alejamiento por el mismo lado.
-                if (lado * confirmacion.q <
-                    lado * posterior.q + alejamientoConfirmacionTHR)
-                {
-                    continue;
-                }
-
-                double ds1 = posterior.s - anterior.s;
-                double dq1 = posterior.q - anterior.q;
-
-                double ds2 = confirmacion.s - posterior.s;
-                double dq2 = confirmacion.q - posterior.q;
-
-                // Mantener avance en el sentido del despegue.
-                if (ds1 <= 0 || ds2 <= 0)
-                    continue;
-
-                double dt1 = posterior.tiempo - anterior.tiempo;
-                double dt2 = confirmacion.tiempo - posterior.tiempo;
-
-                double distancia1 = Math.Sqrt(
-                    ds1 * ds1 + dq1 * dq1);
-
-                double distancia2 = Math.Sqrt(
-                    ds2 * ds2 + dq2 * dq2);
-
-                // Evitar calcular direcciones a partir de movimientos
-                // muy pequeños o saltos de posición.
-                if (distancia1 < desplazamientoMinimoGiroTHR ||
-                    distancia2 < desplazamientoMinimoGiroTHR ||
-                    distancia1 / dt1 > velocidadMaximaPosicionTHR ||
-                    distancia2 / dt2 > velocidadMaximaPosicionTHR)
-                {
-                    continue;
-                }
-
-                // Encontrar dónde cruza el límite lateral del corredor.
-                double lateralLimite = lado * semianchura;
-
-                double fraccion =
-                    (lateralLimite - anterior.q) / dq1;
-
-                if (fraccion < 0 || fraccion > 1)
-                    continue;
-
-                double longitudinalSalida =
-                    anterior.s + fraccion * ds1;
-
-                // La salida debe ocurrir antes de la entrada al rectángulo.
-                if (longitudinalSalida >=
-                    -semilongitud - margenAntesFiltroTHR)
-                {
-                    continue;
-                }
-
-                // Derrotas relativas al eje, calculadas con posiciones.
-                // No son heading magnético ni medidas de alabeo.
-                double derrota1 =
-                    Math.Atan2(dq1, ds1) * 180.0 / Math.PI;
-
-                double derrota2 =
-                    Math.Atan2(dq2, ds2) * 180.0 / Math.PI;
-
-                double cambio = derrota2 - derrota1;
-
-                cambio = ((cambio + 180.0) % 360.0 + 360.0)
-                    % 360.0 - 180.0;
-
-                // Exigir desviación y cambio de dirección hacia
-                // el mismo lado por el que abandona el corredor.
-                if (lado * derrota1 < desviacionInicialGiroTHR ||
-                    lado * derrota2 < desviacionConfirmadaGiroTHR ||
-                    lado * cambio < cambioMinimoDerrotaTHR)
-                {
-                    continue;
-                }
-
-                // Las direcciones corresponden a los centros temporales
-                // de sus respectivos tramos.
-                double intervaloDirecciones = (dt1 + dt2) / 2.0;
-
-                if (Math.Abs(cambio) / intervaloDirecciones >
-                    velocidadAngularMaximaGiroTHR)
-                {
-                    continue;
-                }
-
-                resultado.metodoGiroPrevio =
-                    "SALIDA LATERAL ANTES DEL FILTRO " +
-                    "CON CAMBIO DE DERROTA CONFIRMADO";
-
-                resultado.tiempoAnteriorGiro = anterior.tiempo;
-                resultado.tiempoPosteriorGiro = posterior.tiempo;
-                resultado.tiempoConfirmacionGiro = confirmacion.tiempo;
-
-                resultado.tiempoSalidaCorredor =
-                    anterior.tiempo + fraccion * dt1;
-
-                resultado.longitudinalSalidaCorredor =
-                    longitudinalSalida;
-
-                resultado.lateralSalidaCorredor =
-                    lateralLimite;
-
-                resultado.cambioDerrotaGiro = cambio;
-
-                return true;
-            }
-
-            return false;
-        }
-
-        private static bool RecortarEjeTHR(
-            double inicio,
-            double incremento,
-            double semidimension,
-            ref double entrada,
-            ref double salida)
-        {
-            if (Math.Abs(incremento) < 1e-12)
-            {
-                return inicio >= -semidimension &&
-                       inicio <= semidimension;
-            }
-
-            double t1 = (-semidimension - inicio) / incremento;
-            double t2 = (semidimension - inicio) / incremento;
-
-            if (t1 > t2)
-                (t1, t2) = (t2, t1);
-
-            entrada = Math.Max(entrada, t1);
-            salida = Math.Min(salida, t2);
-
-            return entrada <= salida;
-        }
-
-        private static double EstimarDatoTHR(
-            List<TiraDatosDecod048> datos,
-            Func<TiraDatosDecod048, double> obtenerValor,
-            double tiempo,
-            out string metodo,
-            out double tiempoAnterior,
-            out double tiempoPosterior,
-            double cercaniaMaxima = cercaniaMaximaDatoTHR)
-        {
-            metodo = "SIN DATO PROXIMO";
-            tiempoAnterior = double.NaN;
-            tiempoPosterior = double.NaN;
-
-            var validos = datos
-                .Select(d => (
-                    tiempo: d.TimeOfDay,
-                    valor: obtenerValor(d)))
-                .Where(d => double.IsFinite(d.valor))
-                .GroupBy(d => d.tiempo)
-                .Select(g => g.First())
-                .OrderBy(d => d.tiempo)
-                .ToList();
-
-            if (validos.Count == 0)
-            {
-                metodo = "SIN MUESTRAS VALIDAS";
-                return double.NaN;
-            }
-
-            int siguiente = 0;
-
-            while (siguiente < validos.Count &&
-                   validos[siguiente].tiempo < tiempo)
-            {
-                siguiente++;
-            }
-            // Guardar las muestras disponibles alrededor
-            // del instante, aunque no puedan utilizarse.
-            if (siguiente > 0)
-            {
-                tiempoAnterior =
-                    validos[siguiente - 1].tiempo;
-            }
-
-            if (siguiente < validos.Count)
-            {
-                tiempoPosterior =
-                    validos[siguiente].tiempo;
-            }
-
-            if (siguiente < validos.Count &&
-                Math.Abs(validos[siguiente].tiempo - tiempo) < 0.001)
-            {
-                var exacto = validos[siguiente];
-
-                metodo = "MUESTRA ORIGINAL";
-                tiempoAnterior = exacto.tiempo;
-                tiempoPosterior = exacto.tiempo;
-
-                return exacto.valor;
-            }
-
-            if (siguiente > 0 && siguiente < validos.Count)
-            {
-                var anterior = validos[siguiente - 1];
-                var posterior = validos[siguiente];
-
-                double intervalo = posterior.tiempo - anterior.tiempo;
-
-                if (intervalo > 0 && intervalo <= huecoMaximoTHR)
-                {
-                    double fraccion =
-                        (tiempo - anterior.tiempo) / intervalo;
-
-                    metodo = "INTERPOLACION LINEAL";
-                    tiempoAnterior = anterior.tiempo;
-                    tiempoPosterior = posterior.tiempo;
-
-                    return anterior.valor +
-                        fraccion * (posterior.valor - anterior.valor);
-                }
-            }
-
-            var cercano = validos
-                .OrderBy(d => Math.Abs(d.tiempo - tiempo))
-                .First();
-
-            if (Math.Abs(cercano.tiempo - tiempo) <=
-                cercaniaMaxima)
-            {
-                metodo = "MUESTRA CERCANA";
-                tiempoAnterior = cercano.tiempo;
-                tiempoPosterior = cercano.tiempo;
-
-                return cercano.valor;
-            }
-            metodo =
-                "SIN DATO DENTRO DE TOLERANCIA TEMPORAL";
-            return double.NaN;
-        }
 
         public static void Exportar(
-            string ruta,
-            IEnumerable<ResultadoTHR> resultados)
+    string ruta,
+    IEnumerable<ResultadoTHR> resultados)
         {
             ArgumentNullException.ThrowIfNull(resultados);
 
@@ -1334,7 +732,9 @@ namespace P3
                 escritor.WriteLine(string.Join(
                     ";",
                     valores.Select(v =>
-                        "\"" + (v ?? "").Replace("\"", "\"\"") + "\"")));
+                        "\"" +
+                        (v ?? "").Replace("\"", "\"\"") +
+                        "\"")));
             }
 
             string Numero(double valor, int decimales = 3)
@@ -1348,8 +748,11 @@ namespace P3
 
             string Hora(double segundos)
             {
-                if (!double.IsFinite(segundos) || segundos < 0)
+                if (!double.IsFinite(segundos) ||
+                    segundos < 0)
+                {
                     return "N/A";
+                }
 
                 var t = TimeSpan.FromSeconds(segundos);
 
@@ -1359,36 +762,27 @@ namespace P3
             }
 
             Escribir(
-                "Callsign", "ATOT", "Pista despegue",
-                "Umbral sobrevolado", "SID", "Modelo", "Estela",
-                "Pasa por filtro THR", "Estado", "Metodo paso",
-                "Muestras posicion", "Muestras originales dentro filtro",
-                "Hora paso",
-                "Hora posicion anterior", "Hora posicion posterior",
-                "Latitud", "Longitud", "X m", "Y m",
-                "Distancia longitudinal m", "Distancia lateral m",
-                "IAS kt", "Metodo IAS",
-                "Hora IAS anterior", "Hora IAS posterior",
-                "Altitud QNH ft", "Metodo altitud",
-                "Hora altitud anterior", "Hora altitud posterior",
-
+                "Callsign",
+                "ATOT",
+                "Pista despegue",
+                "Umbral estudiado",
+                "SID",
+                "Modelo",
+                "Estela",
+                "Estado",
+                "Hora paso THR",
+                "IAS kt",
+                "Altitud QNH ft",
+                "QNH utilizado hPa",
                 "Origen QNH",
-                "QNH anterior hPa",
-                "QNH posterior hPa",
-
-                "Giro previo sin paso",
-                "Metodo giro previo",
-                "Hora muestra anterior giro",
-                "Hora muestra posterior giro",
-                "Hora confirmacion giro",
-                "Hora salida corredor estimada",
-                "Longitudinal salida corredor m",
-                "Lateral salida corredor m",
-                "Cambio derrota giro deg",
-
-                "Tipo medida THR",
-                "Paso por plano THR dentro filtro",
-                "Intervalo posiciones paso s");
+                "Latitud",
+                "Longitud",
+                "X m",
+                "Y m",
+                "Distancia longitudinal m",
+                "Distancia lateral m",
+                "Muestras dentro filtro",
+                "Muestras posicion");
 
             foreach (var r in resultados)
             {
@@ -1400,68 +794,20 @@ namespace P3
                     r.plan.sidDetectada,
                     r.plan.tipoAeronave,
                     r.plan.estela,
-
-                    r.pasaPorTHR.HasValue
-                        ? r.pasaPorTHR.Value.ToString()
-                        : "N/A",
-
                     r.estado,
-                    r.metodoPaso,
-
-                    r.muestrasPosicion.ToString(
-                        CultureInfo.InvariantCulture),
-
-                    r.muestrasDentroFiltro.ToString(
-                        CultureInfo.InvariantCulture),
-
                     Hora(r.tiempoPaso),
-                    Hora(r.tiempoPosicionAnterior),
-                    Hora(r.tiempoPosicionPosterior),
-
-                    Numero(r.latitud, 7),
-                    Numero(r.longitud, 7),
+                    Numero(r.ias),
+                    Numero(r.altitudQNH),
+                    Numero(r.qnhUtilizado),
+                    r.origenQNH,
+                    Numero(r.latitud, 8),
+                    Numero(r.longitud, 8),
                     Numero(r.x),
                     Numero(r.y),
-
                     Numero(r.distanciaLongitudinal),
                     Numero(r.distanciaLateral),
-
-                    Numero(r.ias),
-                    r.metodoIAS,
-                    Hora(r.tiempoIASAnterior),
-                    Hora(r.tiempoIASPosterior),
-
-                    r.origenQNH,
-                    Numero(r.qnhAnterior, 2),
-                    Numero(r.qnhPosterior, 2),
-
-                    Numero(r.altitudQNH),
-                    r.metodoAltitud,
-                    Hora(r.tiempoAltitudAnterior),
-                    Hora(r.tiempoAltitudPosterior),
-
-                    r.giroPrevioSinPaso.HasValue
-                        ? r.giroPrevioSinPaso.Value.ToString()
-                        : "N/A",
-
-                    r.metodoGiroPrevio,
-
-                    Hora(r.tiempoAnteriorGiro),
-                    Hora(r.tiempoPosteriorGiro),
-                    Hora(r.tiempoConfirmacionGiro),
-                    Hora(r.tiempoSalidaCorredor),
-
-                    Numero(r.longitudinalSalidaCorredor),
-                    Numero(r.lateralSalidaCorredor),
-                    Numero(r.cambioDerrotaGiro),
-
-                    r.tipoMedidaTHR,
-
-                    r.pasoPorPlanoTHR.HasValue
-                        ? r.pasoPorPlanoTHR.Value.ToString()
-                        : "N/A",
-
-                    Numero(r.intervaloPosicionPaso));
+                    r.muestrasDentroFiltro.ToString(),
+                    r.muestrasPosicion.ToString());
             }
         }
     }
