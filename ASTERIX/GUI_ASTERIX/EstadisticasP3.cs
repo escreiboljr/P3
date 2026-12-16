@@ -1337,10 +1337,11 @@ namespace GUI_ASTERIX
 
             foreach (var pareja in encontradas)
             {
-                ResultadoLoAP3 resultado = analizador.Evaluar(
-                    pareja.precedente,
-                    pareja.seguidor,
-                    pareja.distanciaTWR);
+                ResultadoLoAP3 resultado =
+                    analizador.Evaluar(
+                        pareja.precedente,
+                        pareja.seguidor,
+                        pareja.distanciaTWR);
 
                 texto.AppendLine(
                     pareja.nombre +

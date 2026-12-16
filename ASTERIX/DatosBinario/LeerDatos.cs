@@ -14,6 +14,71 @@ namespace Archvios
         public List<Mensaje> MensajesFueraZonaP3 { get; }
             = new List<Mensaje>();
         public double qnhReferencia { get; set; } = double.NaN;
+
+        private readonly Dictionary<string, string> textosCompartidos =
+    new Dictionary<string, string>(
+        StringComparer.Ordinal);
+
+        private string CompartirTexto(string texto)
+        {
+            if (string.IsNullOrEmpty(texto))
+                return texto;
+
+            if (textosCompartidos.TryGetValue(
+                texto, out string existente))
+            {
+                return existente;
+            }
+
+            textosCompartidos.Add(texto, texto);
+
+            return texto;
+        }
+
+        private void OptimizarMemoriaCAT48(
+    TiraDatosDecod048 datos)
+        {
+            if (datos == null)
+                return;
+
+            datos.AircrftAddrs =
+                CompartirTexto(datos.AircrftAddrs);
+
+            datos.AircrftIddent =
+                CompartirTexto(datos.AircrftIddent);
+
+            if (datos.mode3 != null)
+            {
+                datos.mode3.reply =
+                    CompartirTexto(datos.mode3.reply);
+            }
+
+            if (datos.TargetRep != null)
+            {
+                datos.TargetRep.TYP =
+                    CompartirTexto(datos.TargetRep.TYP);
+
+                datos.TargetRep.FOE_FRI =
+                    CompartirTexto(datos.TargetRep.FOE_FRI);
+            }
+
+            if (datos.TrckStatus != null)
+            {
+                datos.TrckStatus.RAD =
+                    CompartirTexto(datos.TrckStatus.RAD);
+
+                datos.TrckStatus.CDM =
+                    CompartirTexto(datos.TrckStatus.CDM);
+            }
+
+            if (datos.CommACAScapability != null)
+            {
+                datos.CommACAScapability.B1B =
+                    CompartirTexto(
+                        datos.CommACAScapability.B1B);
+            }
+        }
+
         public List<Mensaje> DatosProcesados(string nombreArchivo, IProgress<int> progreso = null)
         {
             ultimosBPS.Clear();
@@ -98,6 +163,8 @@ namespace Archvios
                 if (categoria == 48)
                 {
                     var tira48 = DecodificarCAT048(colaMensaje);
+                    OptimizarMemoriaCAT48(tira48);
+                    tira48.CompactarMemoria();
 
                     double lat = tira48.PositionCorrectedLatLonAlt[0];
                     double lon = tira48.PositionCorrectedLatLonAlt[1];
@@ -120,8 +187,14 @@ namespace Archvios
                         }
                         else
                         {
-                            // Guardar las detecciones exteriores para el P3
-                            MensajesFueraZonaP3.Add(mensaje);
+                            // Conservar únicamente las detecciones exteriores
+                            // que pueden utilizarse en el estudio P3.
+
+                            if (!mensaje.TransFijo &&
+                                tira48.TrckStatus.CNF != 1)
+                            {
+                                MensajesFueraZonaP3.Add(mensaje);
+                            }
                         }
                     }
                 }
@@ -180,44 +253,50 @@ namespace Archvios
 
         // leer varios archivos asterix y eliminar los solapamientos antes de decodificar
         public List<Mensaje> DatosProcesadosMultiples(
-            string[] archivos,
-            IProgress<int> progreso = null)
+    string[] archivos,
+    IProgress<int> progreso = null)
         {
             if (archivos == null || archivos.Length == 0)
                 return new List<Mensaje>();
 
-            // extraer los mensajes originales de cada archivo
-            List<List<byte[]>> listas = new List<List<byte[]>>();
+            ultimosBPS.Clear();
+            ultimosTiemposBPS.Clear();
 
-            for (int i = 0; i < archivos.Length; i++)
+            correctorQnh.Reiniciar();
+            MensajesFueraZonaP3.Clear();
+            textosCompartidos.Clear();
+
+            progreso?.Report(0);
+
+            // Leer los archivos progresivamente.
+
+            List<byte[]> mensajesUnidos =
+                LeerMensajesOriginales(archivos[0]);
+
+            progreso?.Report(40 / archivos.Length);
+
+            for (int i = 1; i < archivos.Length; i++)
             {
-                List<byte[]> mensajes = LeerMensajesOriginales(archivos[i]);
-                listas.Add(mensajes);
+                List<byte[]> siguientes =
+                    LeerMensajesOriginales(archivos[i]);
 
-                progreso?.Report((int)((i + 1) * 40.0 / archivos.Length));
-            }
+                mensajesUnidos = UnirSecuencias(
+                    mensajesUnidos,
+                    siguientes);
 
-            // unir las capturas detectando las secuencias repetidas
-            List<byte[]> mensajesUnidos = new List<byte[]>(listas[0]);
-
-            for (int i = 1; i < listas.Count; i++)
-            {
-                mensajesUnidos = UnirSecuencias(mensajesUnidos, listas[i]);
+                progreso?.Report(
+                    (int)((i + 1) * 40.0 / archivos.Length));
             }
 
             progreso?.Report(50);
 
-            // reiniciar los datos auxiliares del decodificador
-            ultimosBPS.Clear();
-            ultimosTiemposBPS.Clear();
-            correctorQnh.Reiniciar();
-            MensajesFueraZonaP3.Clear();
-
             List<Mensaje> resultado = new List<Mensaje>();
-            Queue<byte> cola = new Queue<byte>();
 
-            // decodificar una sola vez los mensajes combinados
-            for (int i = 0; i < mensajesUnidos.Count; i++)
+            Queue<byte> cola = new Queue<byte>(256);
+
+            int total = mensajesUnidos.Count;
+
+            for (int i = 0; i < total; i++)
             {
                 byte[] mensaje = mensajesUnidos[i];
 
@@ -226,20 +305,27 @@ namespace Archvios
 
                 ProcesarMensajes(cola, resultado);
 
-                if (i % 1000 == 0)
+                // Dejar de conservar los bytes originales
+                // una vez decodificado el mensaje.
+
+                mensajesUnidos[i] = null!;
+
+                if (i % 10000 == 0)
                 {
                     progreso?.Report(
-                        50 + (int)((i + 1) * 50.0 / mensajesUnidos.Count)
-                    );
+                        50 + (int)((i + 1) * 49.0 / total));
                 }
             }
 
-            progreso?.Report(100);
+            mensajesUnidos.Clear();
+            mensajesUnidos.TrimExcess();
 
             var mensajesOrdenados =
                 NormalizarYOrdenarTiempos(resultado);
 
             CompletarQNHDesdeAeropuerto(mensajesOrdenados);
+
+            progreso?.Report(100);
 
             return mensajesOrdenados;
         }
@@ -389,67 +475,78 @@ namespace Archvios
 
         // combinar dos secuencias sin repetir su parte solapada
         private List<byte[]> UnirSecuencias(
-            List<byte[]> primera,
-            List<byte[]> segunda)
+    List<byte[]> primera,
+    List<byte[]> segunda)
         {
             if (primera.Count == 0)
-                return new List<byte[]>(segunda);
+                return segunda;
 
             if (segunda.Count == 0)
                 return primera;
 
-            // calcular las claves de los mensajes originales
-            string[] clavesPrimera = primera
-                .Select(m => Convert.ToBase64String(m))
-                .ToArray();
+            // Comprobar si un archivo ya está
+            // completamente contenido en el otro.
 
-            string[] clavesSegunda = segunda
-                .Select(m => Convert.ToBase64String(m))
-                .ToArray();
-
-            // comprobar si la segunda captura ya está incluida en la primera
-            int posicion = BuscarSecuencia(clavesPrimera, clavesSegunda);
-
-            if (posicion >= 0)
+            if (segunda.Count <= primera.Count &&
+                BuscarSecuencia(primera, segunda) >= 0)
+            {
                 return primera;
+            }
 
-            // comprobar si la primera captura está incluida en la segunda
-            posicion = BuscarSecuencia(clavesSegunda, clavesPrimera);
+            if (primera.Count < segunda.Count &&
+                BuscarSecuencia(segunda, primera) >= 0)
+            {
+                return segunda;
+            }
 
-            if (posicion >= 0)
-                return new List<byte[]>(segunda);
+            int solapamiento =
+                CalcularSolapamiento(primera, segunda);
 
-            // buscar el solapamiento entre el final de la primera
-            // y el principio de la segunda
-            int solapamiento = CalcularSolapamiento(
-                clavesPrimera, clavesSegunda);
+            primera.EnsureCapacity(
+                primera.Count + segunda.Count - solapamiento);
 
-            List<byte[]> resultado = new List<byte[]>(primera);
+            for (int i = solapamiento; i < segunda.Count; i++)
+            {
+                primera.Add(segunda[i]);
+            }
 
-            resultado.AddRange(segunda.Skip(solapamiento));
-
-            return resultado;
+            return primera;
         }
 
+        private static bool MensajesIguales(
+    byte[] primero,
+    byte[] segundo)
+        {
+            return primero.AsSpan().SequenceEqual(segundo);
+        }
 
         // buscar una secuencia completa dentro de otra mediante kmp
-        private int BuscarSecuencia(string[] texto, string[] patron)
+        private int BuscarSecuencia(
+    List<byte[]> texto,
+    List<byte[]> patron)
         {
-            if (patron.Length == 0)
+            if (patron.Count == 0)
                 return 0;
 
+            if (patron.Count > texto.Count)
+                return -1;
+
             int[] prefijos = CalcularPrefijos(patron);
+
             int j = 0;
 
-            for (int i = 0; i < texto.Length; i++)
+            for (int i = 0; i < texto.Count; i++)
             {
-                while (j > 0 && texto[i] != patron[j])
+                while (j > 0 &&
+                       !MensajesIguales(texto[i], patron[j]))
+                {
                     j = prefijos[j - 1];
+                }
 
-                if (texto[i] == patron[j])
+                if (MensajesIguales(texto[i], patron[j]))
                     j++;
 
-                if (j == patron.Length)
+                if (j == patron.Count)
                     return i - j + 1;
             }
 
@@ -459,25 +556,36 @@ namespace Archvios
 
         // calcular cuántos mensajes finales coinciden con el inicio de otra captura
         private int CalcularSolapamiento(
-            string[] primera,
-            string[] segunda)
+    List<byte[]> primera,
+    List<byte[]> segunda)
         {
-            if (segunda.Length == 0)
+            if (segunda.Count == 0)
                 return 0;
 
             int[] prefijos = CalcularPrefijos(segunda);
+
             int j = 0;
 
-            foreach (string clave in primera)
+            int inicio = Math.Max(
+                0,
+                primera.Count - segunda.Count);
+
+            for (int i = inicio; i < primera.Count; i++)
             {
+                byte[] mensaje = primera[i];
+
                 while (j > 0 &&
-                       (j == segunda.Length || clave != segunda[j]))
+                       (j == segunda.Count ||
+                        !MensajesIguales(mensaje, segunda[j])))
                 {
                     j = prefijos[j - 1];
                 }
 
-                if (j < segunda.Length && clave == segunda[j])
+                if (j < segunda.Count &&
+                    MensajesIguales(mensaje, segunda[j]))
+                {
                     j++;
+                }
             }
 
             return j;
@@ -485,17 +593,22 @@ namespace Archvios
 
 
         // preparar la tabla de prefijos para comparar secuencias eficientemente
-        private int[] CalcularPrefijos(string[] patron)
+        private int[] CalcularPrefijos(
+    List<byte[]> patron)
         {
-            int[] prefijos = new int[patron.Length];
+            int[] prefijos = new int[patron.Count];
+
             int j = 0;
 
-            for (int i = 1; i < patron.Length; i++)
+            for (int i = 1; i < patron.Count; i++)
             {
-                while (j > 0 && patron[i] != patron[j])
+                while (j > 0 &&
+                       !MensajesIguales(patron[i], patron[j]))
+                {
                     j = prefijos[j - 1];
+                }
 
-                if (patron[i] == patron[j])
+                if (MensajesIguales(patron[i], patron[j]))
                     j++;
 
                 prefijos[i] = j;

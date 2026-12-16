@@ -11,10 +11,50 @@ namespace DatosDecod
     public class TiraDatosDecod048
     {
         public bool qnhEstimadoAeropuerto { get; set; } = false;
-        public List<byte> DataSourceID { get; set; }
+        private byte sacGuardado;
+        private byte sicGuardado;
+
+        private List<byte> dataSourceID;
+
+        public List<byte> DataSourceID
+        {
+            get
+            {
+                return dataSourceID ??=
+                    new List<byte>(2)
+                    {
+                sacGuardado,
+                sicGuardado
+                    };
+            }
+            set
+            {
+                dataSourceID = value;
+            }
+        }
         public double TimeOfDay { get; set; }
         public TargetReportDescriptor TargetRep { get; set; }
-        public List<double> PosSlantPolarCoord { get; set; }
+        private double rhoGuardado = double.NaN;
+        private double thetaGuardado = double.NaN;
+
+        private List<double> posSlantPolarCoord;
+
+        public List<double> PosSlantPolarCoord
+        {
+            get
+            {
+                return posSlantPolarCoord ??=
+                    new List<double>(2)
+                    {
+                rhoGuardado,
+                thetaGuardado
+                    };
+            }
+            set
+            {
+                posSlantPolarCoord = value;
+            }
+        }
         public List<double> PositionCorrectedLatLonAlt { get; set; }
         public Mode3 mode3 { get; set; }
         public FlightLevel FL {  get; set; }
@@ -29,7 +69,27 @@ namespace DatosDecod
         }
         public ModeSData ModeS { get; set; }
         public int TrackNum { get; set; }   //siempre es positivo
-        public List<double> TrckVelPolRepr { get; set; }    //siempre positivo
+        private double groundSpeedGuardada = double.NaN;
+        private double headingGuardado = double.NaN;
+
+        private List<double> trckVelPolRepr;
+
+        public List<double> TrckVelPolRepr
+        {
+            get
+            {
+                return trckVelPolRepr ??=
+                    new List<double>(2)
+                    {
+                groundSpeedGuardada,
+                headingGuardado
+                    };
+            }
+            set
+            {
+                trckVelPolRepr = value;
+            }
+        }    //siempre positivo
         public TrackStatus TrckStatus {  get; set; }
         public ACAScap CommACAScapability { get; set; }
         public bool tieneTrackVelocity { get; set; }
@@ -42,11 +102,27 @@ namespace DatosDecod
 
         public TiraDatosDecod048()
         {
-            this.DataSourceID = new List<byte> { 0, 0 };
+            this.DataSourceID =
+                new List<byte>(2)
+                {
+                    0, 0
+                };
+
             this.TimeOfDay = -1;
             this.TargetRep = new TargetReportDescriptor();      //todo positivo
-            this.PosSlantPolarCoord = new List<double> { double.NaN, double.NaN };
-            this.PositionCorrectedLatLonAlt =new List<double> { double.NaN, double.NaN, double.NaN };
+            this.PosSlantPolarCoord =
+                new List<double>(2)
+                {
+                    double.NaN,
+                    double.NaN
+                };
+            this.PositionCorrectedLatLonAlt =
+                new List<double>(3)
+                {
+                    double.NaN,
+                    double.NaN,
+                    double.NaN
+                };
             this.mode3 = new Mode3();       //todo positivo
             this.FL = new FlightLevel();    //revisar
             this.RadarPlot = new RadarPlotCharacteristics();    //ya esta cambiado para que no salga -1
@@ -54,7 +130,12 @@ namespace DatosDecod
             this.AircrftIddent = null;
             this.ModeS = new ModeSData();
             this.TrackNum = -1;
-            this.TrckVelPolRepr = new List<double> { double.NaN, double.NaN };
+            this.TrckVelPolRepr =
+                new List<double>(2)
+                {
+                    double.NaN,
+                    double.NaN
+                };
             this.TrckStatus = new TrackStatus();    //siempre positivo
             this.CommACAScapability = new ACAScap();    //siempre positivo
             this.tieneTrackVelocity = false;
@@ -510,6 +591,69 @@ namespace DatosDecod
             this.CommACAScapability.AIC = listaBits[10];
             this.CommACAScapability.B1A = listaBits[11];
             this.CommACAScapability.B1B = string.Join("", listaBits.GetRange(12, 4));
+        }
+
+        public void CompactarMemoria()
+        {
+            // SAC y SIC
+
+            if (dataSourceID != null &&
+                dataSourceID.Count == 2)
+            {
+                sacGuardado = dataSourceID[0];
+                sicGuardado = dataSourceID[1];
+
+                dataSourceID = null!;
+            }
+
+            // Coordenadas polares
+
+            if (posSlantPolarCoord != null &&
+                posSlantPolarCoord.Count == 2)
+            {
+                rhoGuardado = posSlantPolarCoord[0];
+                thetaGuardado = posSlantPolarCoord[1];
+
+                posSlantPolarCoord = null!;
+            }
+
+            // Velocidad y dirección
+
+            if (trckVelPolRepr != null &&
+                trckVelPolRepr.Count == 2)
+            {
+                groundSpeedGuardada = trckVelPolRepr[0];
+                headingGuardado = trckVelPolRepr[1];
+
+                trckVelPolRepr = null!;
+            }
+        }
+        public double groundSpeedOptimizada
+        {
+            get
+            {
+                if (trckVelPolRepr != null &&
+                    trckVelPolRepr.Count >= 2)
+                {
+                    return trckVelPolRepr[0];
+                }
+
+                return groundSpeedGuardada;
+            }
+        }
+
+        public double headingOptimizado
+        {
+            get
+            {
+                if (trckVelPolRepr != null &&
+                    trckVelPolRepr.Count >= 2)
+                {
+                    return trckVelPolRepr[1];
+                }
+
+                return headingGuardado;
+            }
         }
     }
 }

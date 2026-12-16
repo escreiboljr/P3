@@ -140,5 +140,74 @@ namespace Simulacion
 
             return copia;
         }
+        // ==========================================
+        // INCUMPLIMIENTOS HORIZONTALES RADAR
+        // ==========================================
+
+        public bool? incumplimientoRadarTWR
+        {
+            get
+            {
+                if (!double.IsFinite(separacionTWR))
+                    return null;
+
+                return separacionTWR < 3.0;
+            }
+        }
+
+        public bool? incumplimientoRadarTMA
+        {
+            get
+            {
+                if (!double.IsFinite(separacionMinimaTMA))
+                    return null;
+
+                return separacionMinimaTMA < 3.0;
+            }
+        }
+
+        // ==========================================
+        // INCUMPLIMIENTO TOTAL ESTELA TWR
+        // ==========================================
+
+        public bool? incumplimientoTotalEstelaTWR
+        {
+            get
+            {
+                bool aplicaDistancia =
+                    double.IsFinite(minimaEstelaTWR);
+
+                bool aplicaTiempo =
+                    double.IsFinite(tiempoMinimoEstelaTWR);
+
+                // No existe criterio de estela aplicable.
+
+                if (!aplicaDistancia && !aplicaTiempo)
+                    return null;
+
+                // Basta incumplir distancia o tiempo.
+
+                if ((aplicaDistancia &&
+                     incumplimientoEstelaTWR == true) ||
+                    (aplicaTiempo &&
+                     incumplimientoTiempoEstelaTWR == true))
+                {
+                    return true;
+                }
+
+                // Si falta un dato necesario no podemos
+                // asegurar que se cumple la separación.
+
+                if ((aplicaDistancia &&
+                     !incumplimientoEstelaTWR.HasValue) ||
+                    (aplicaTiempo &&
+                     !incumplimientoTiempoEstelaTWR.HasValue))
+                {
+                    return null;
+                }
+
+                return false;
+            }
+        }
     }
 }

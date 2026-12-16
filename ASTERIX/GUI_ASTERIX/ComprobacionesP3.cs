@@ -520,7 +520,8 @@ namespace GUI_ASTERIX
         public static void MostrarIncumplimientosP3(
     IWin32Window ventana,
     List<AvionSimulacion> aviones,
-    IReadOnlyDictionary<PlanVueloP3, ResultadoLoAP3> resultadosLoA)
+    IReadOnlyDictionary<PlanVueloP3, ResultadoLoAP3>
+        resultadosLoA)
         {
             if (aviones == null ||
                 !aviones.Any(a =>
@@ -530,46 +531,148 @@ namespace GUI_ASTERIX
                 MessageBox.Show(
                     ventana,
                     "Primero ejecuta el análisis de separaciones P3.",
-                    "Incumplimientos P3",
+                    "Comprobaciones P3",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Information);
 
                 return;
             }
 
-            int radarTWR = aviones.Count(a =>
+            var parejas = aviones
+                .Where(a =>
+                    a?.planVuelo != null &&
+                    a.avionPrecedente?.planVuelo != null &&
+                    (a.planVuelo.pistaDespegue == "24L" ||
+                     a.planVuelo.pistaDespegue == "06R"))
+                .ToList();
+
+            // ======================================
+            // INCUMPLIMIENTOS
+            // ======================================
+
+            int radarTWR = parejas.Count(a =>
+                a.incumplimientoRadarTWR == true);
+
+            int radarTMA = parejas.Count(a =>
+                a.incumplimientoRadarTMA == true);
+
+            int estelaDistanciaTWR = parejas.Count(a =>
+                a.incumplimientoEstelaTWR == true);
+
+            int estelaTiempoTWR = parejas.Count(a =>
+                a.incumplimientoTiempoEstelaTWR == true);
+
+            int estelaTWR = parejas.Count(a =>
+                a.incumplimientoTotalEstelaTWR == true);
+
+            int estelaTMA = parejas.Count(a =>
+                a.incumplimientoEstelaTMA == true);
+
+            bool IncumpleLoA(AvionSimulacion a)
+            {
+                return resultadosLoA != null &&
+                       resultadosLoA.TryGetValue(
+                           a.planVuelo, out var resultado) &&
+                       resultado?.incumple == true;
+            }
+
+            int loa = parejas.Count(IncumpleLoA);
+
+            int totalIncumplimientos =
+                radarTWR +
+                radarTMA +
+                estelaTWR +
+                estelaTMA +
+                loa;
+
+            // Parejas distintas con al menos un incumplimiento.
+
+            int parejasIncumplidoras = parejas.Count(a =>
+                a.incumplimientoRadarTWR == true ||
+                a.incumplimientoRadarTMA == true ||
+                a.incumplimientoTotalEstelaTWR == true ||
+                a.incumplimientoEstelaTMA == true ||
+                IncumpleLoA(a));
+
+            // ======================================
+            // PÉRDIDAS OPERATIVAS
+            // ======================================
+
+            int perdidaRadarTWR = parejas.Count(a =>
                 a.perdidaRadarTWR == true);
 
-            int radarTMA = aviones.Count(a =>
+            int perdidaRadarTMA = parejas.Count(a =>
                 a.perdidaRadarTMA == true);
 
-            int estelaTWR = aviones.Count(a =>
+            int perdidaEstelaTWR = parejas.Count(a =>
                 a.perdidaEstelaTWR == true);
 
-            int estelaTMA = aviones.Count(a =>
+            int perdidaEstelaTMA = parejas.Count(a =>
                 a.perdidaEstelaTMA == true);
 
-            int loa = resultadosLoA.Values.Count(r =>
-                r.incumple == true);
+            int totalPerdidas =
+                perdidaRadarTWR +
+                perdidaRadarTMA +
+                perdidaEstelaTWR +
+                perdidaEstelaTMA;
 
-            int total = radarTWR + radarTMA +
-                        estelaTWR + estelaTMA + loa;
+            int parejasConPerdida = parejas.Count(a =>
+                a.perdidaRadarTWR == true ||
+                a.perdidaRadarTMA == true ||
+                a.perdidaEstelaTWR == true ||
+                a.perdidaEstelaTMA == true);
+
+            // ======================================
+            // MOSTRAR RESULTADOS
+            // ======================================
 
             MessageBox.Show(
                 ventana,
-                "INCUMPLIMIENTOS P3\n\n" +
+
+                "COMPROBACIÓN SEPARACIONES P3\n\n" +
+
+                "Parejas estudiadas: " + parejas.Count +
+
+                "\n\nINCUMPLIMIENTOS\n" +
 
                 "Radar TWR: " + radarTWR +
                 "\nRadar TMA: " + radarTMA +
 
-                "\n\nEstela TWR: " + estelaTWR +
-                "\nEstela TMA: " + estelaTMA +
+                "\n\nEstela TWR distancia: " +
+                estelaDistanciaTWR +
 
-                "\n\nLoA: " + loa +
+                "\nEstela TWR tiempo: " +
+                estelaTiempoTWR +
 
-                "\n\nTotal incumplimientos: " + total,
+                "\nEstela TWR total: " +
+                estelaTWR +
 
-                "Incumplimientos P3",
+                "\nEstela TMA: " +
+                estelaTMA +
+
+                "\n\nLoA TWR: " + loa +
+
+                "\n\nTotal incumplimientos: " +
+                totalIncumplimientos +
+
+                "\nParejas con incumplimiento: " +
+                parejasIncumplidoras +
+
+                "\n\nPÉRDIDAS OPERATIVAS\n" +
+
+                "Radar TWR: " + perdidaRadarTWR +
+                "\nRadar TMA: " + perdidaRadarTMA +
+
+                "\nEstela TWR: " + perdidaEstelaTWR +
+                "\nEstela TMA: " + perdidaEstelaTMA +
+
+                "\n\nTotal pérdidas operativas: " +
+                totalPerdidas +
+
+                "\nParejas con pérdida operativa: " +
+                parejasConPerdida,
+
+                "Comprobación de separaciones P3",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Information);
         }

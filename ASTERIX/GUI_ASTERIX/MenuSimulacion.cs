@@ -535,8 +535,8 @@ namespace GUI_ASTERIX
 
                     if (mensaje48.tieneTrackVelocity)
                     {
-                        velocidad = mensaje48.TrckVelPolRepr[0];
-                        rumbo = mensaje48.TrckVelPolRepr[1];
+                        velocidad = mensaje48.groundSpeedOptimizada;
+                        rumbo = mensaje48.headingOptimizado;
                     }
 
                     mode3A = mensaje48.mode3.reply;
@@ -1112,15 +1112,8 @@ namespace GUI_ASTERIX
                     mensajesFueraZonaP3.Count);
                 // Desactivar el filtro P3 al cambiar los datos radar
                 mostrarSoloAvionesP3 = false;
-                mensajesVisiblesP3.Clear();
-                LimpiarCachesCargaP3();
-                avionesP3.Clear();
-                coberturaHorizontalTMAP3.Clear();
-                coberturaOperativaTMAP3.Clear();
-                LimpiarEstudioVirajes24L();
-                tiemposSalidaP3.Clear();
-                motivosSalidaP3.Clear();
-                intervalosP3.Clear();
+
+                LiberarColeccionesP3();
 
                 Filtros gestorFiltros = new Filtros();
 
@@ -2157,6 +2150,7 @@ namespace GUI_ASTERIX
         private void mostrarHeatmapCompletoToolStripMenuItem_Click(object sender, EventArgs e)
         {
             mostrarHeatmapDinamico = false;
+            LiberarMemoriaHeatmap();
             mostrarHeatmapDinamicoToolStripMenuItem.Checked = false;
 
             mostrarHeatmap = !mostrarHeatmap;
@@ -2370,7 +2364,7 @@ namespace GUI_ASTERIX
         }
 
 
-        private class PuntoHeatmap
+        private struct PuntoHeatmap
         {
             public double tiempo;
             public double latitud;
@@ -2385,7 +2379,12 @@ namespace GUI_ASTERIX
 
         private void PrepararPuntosHeatmap()
         {
-            // eliminar los puntos anteriores del mapa de calor
+            if (!mostrarHeatmapDinamico)
+            {
+                LiberarMemoriaHeatmap();
+                return;
+            }
+
             puntosHeatmap.Clear();
 
             // recorrer los mensajes filtrados y obtener sus datos
@@ -2481,6 +2480,18 @@ namespace GUI_ASTERIX
             ultimoTiempoHeatmap = -1;
         }
 
+        private void LiberarMemoriaHeatmap()
+        {
+            puntosHeatmap.Clear();
+            puntosHeatmap.TrimExcess();
+
+            densidadesDinamicas.Clear();
+            densidadesDinamicas.TrimExcess();
+
+            siguientePuntoHeatmap = 0;
+            ultimoTiempoHeatmap = -1;
+        }
+
         private void CalcularDensidadesDinamicas()
         {
             // Si hemos retrocedido, reconstruir desde el principio
@@ -2542,6 +2553,7 @@ namespace GUI_ASTERIX
             }
             else
             {
+                LiberarMemoriaHeatmap();
                 mostrarHeatmapDinamicoToolStripMenuItem.Checked = false;
 
                 capaHeatmap.Markers.Clear();
@@ -3027,10 +3039,13 @@ namespace GUI_ASTERIX
                         if (avion.incumplimientoTiempoEstelaTWR == true)
                             incumplimientosTiempoEstelaTWR++;
 
-                        // Incumplimientos totales en TWR sin repetir parejas
-                        if (avion.incumplimientoEstelaTWR == true ||
-                            avion.incumplimientoTiempoEstelaTWR == true)
+                        // Incumplimiento por distancia OR tiempo.
+                        // Contabilizar una única vez cada pareja.
+
+                        if (avion.incumplimientoTotalEstelaTWR == true)
+                        {
                             incumplimientosTotalesEstelaTWR++;
+                        }
 
                         // Incumplimientos por distancia en TMA
                         if (avion.incumplimientoEstelaTMA == true)
@@ -3284,12 +3299,42 @@ namespace GUI_ASTERIX
                         "\n\nPorcentaje evaluado: " +
                         porcentajeEvaluado.ToString("F2") + " %" +
 
-                        "\n\nINCUMPLIMIENTOS POR NORMA\n" +
-                        "Radar TWR: " + perdidasRadarTWR +
-                        "\nRadar TMA: " + perdidasRadarTMA +
-                        "\nEstela TWR: " + perdidasEstelaTWR +
-                        "\nEstela TMA: " + perdidasEstelaTMA +
-                        "\nLoA TWR: " + loaIncumplimientos +
+                        "\n\nINCUMPLIMIENTOS\n" +
+
+                        "Radar TWR: " +
+                        incumplimientosRadarTWR +
+
+                        "\nRadar TMA: " +
+                        incumplimientosRadarTMA +
+
+                        "\nEstela TWR por distancia: " +
+                        incumplimientosEstelaTWR +
+
+                        "\nEstela TWR por tiempo: " +
+                        incumplimientosTiempoEstelaTWR +
+
+                        "\nEstela TWR total: " +
+                        incumplimientosTotalesEstelaTWR +
+
+                        "\nEstela TMA: " +
+                        incumplimientosEstelaTMA +
+
+                        "\nLoA TWR: " +
+                        loaIncumplimientos +
+
+                        "\n\nPÉRDIDAS OPERATIVAS\n" +
+
+                        "Radar TWR: " +
+                        perdidasRadarTWR +
+
+                        "\nRadar TMA: " +
+                        perdidasRadarTMA +
+
+                        "\nEstela TWR: " +
+                        perdidasEstelaTWR +
+
+                        "\nEstela TMA: " +
+                        perdidasEstelaTMA +
 
                         (estadoCalculoLoA != "CALCULADA"
                             ? "\n\nLoA: " + estadoCalculoLoA
@@ -3332,8 +3377,7 @@ namespace GUI_ASTERIX
                 .Concat(mensajesFueraZonaP3.Where(m =>
                     !m.TransFijo &&
                     m.tira is TiraDatosDecod048 d &&
-                    d.TrckStatus.CNF != 1))
-                .ToList();
+                    d.TrckStatus.CNF != 1));
 
             var mensajesSinIndicativo = mensajesParaAsociarP3
                  .Where(m =>
@@ -3459,8 +3503,6 @@ namespace GUI_ASTERIX
                                    tiempo >= inicio &&
                                    tiempo < fin;
                         })
-                        .OrderBy(m =>
-                            ((TiraDatosDecod048)m.tira).TimeOfDay)
                         .ToList();
 
                     // Detecciones originales del vuelo con indicativo
@@ -4911,44 +4953,27 @@ namespace GUI_ASTERIX
                 }
             }
 
-            // Estela: comprobar por separado distancia/altura y tiempo.
-            bool aplicaDistanciaTWR =
-                double.IsFinite(avion.minimaEstelaTWR);
+            // ==========================================
+            // PÉRDIDA OPERATIVA ESTELA TWR
+            // ==========================================
 
-            bool aplicaTiempoTWR =
-                double.IsFinite(avion.tiempoMinimoEstelaTWR);
+            // Incumplimiento:
+            // distancia inferior al mínimo
+            // OR tiempo inferior al mínimo.
+            //
+            // Pérdida operativa:
+            // incumplimiento AND altura inferior a 1000 ft.
+
+            bool? incumpleEstela =
+                avion.incumplimientoTotalEstelaTWR;
 
             avion.perdidaEstelaTWR = null;
 
-            if (aplicaDistanciaTWR || aplicaTiempoTWR)
+            if (incumpleEstela.HasValue)
             {
-                // Un criterio no aplicable no provoca incumplimiento.
-                bool? incumplePorDistanciaYAltura = false;
-                bool? incumplePorTiempo = false;
-
-                if (aplicaDistanciaTWR)
-                {
-                    // & conserva el resultado desconocido cuando faltan
-                    // datos necesarios para decidir.
-                    incumplePorDistanciaYAltura =
-                        avion.incumplimientoEstelaTWR &
-                        verticalInsuficienteTWR;
-                }
-
-                if (aplicaTiempoTWR)
-                {
-                    // El tiempo cuenta independientemente de la altura.
-                    incumplePorTiempo =
-                        avion.incumplimientoTiempoEstelaTWR;
-                }
-
-                // Basta cualquiera de los dos incumplimientos.
-                // | permite combinar bool? manteniendo los N/A.
                 avion.perdidaEstelaTWR =
-                    incumplePorDistanciaYAltura |
-                    incumplePorTiempo;
+                    incumpleEstela & verticalInsuficienteTWR;
             }
-
             // =====================================================
             // 2. ZONA TMA
             // =====================================================
@@ -5304,19 +5329,19 @@ namespace GUI_ASTERIX
 
                                 ["Inc Radar TWR"] =
                                     ExportarResultadosP3.Indicador(
-                                        avion.perdidaRadarTWR),
+                                        avion.incumplimientoRadarTWR),
 
                                 ["Inc Radar TMA"] =
                                     ExportarResultadosP3.Indicador(
-                                        avion.perdidaRadarTMA),
+                                        avion.incumplimientoRadarTMA),
 
                                 ["Perdida operativa Radar TWR"] =
-                                ExportarResultadosP3.Indicador(
-                                    avion.perdidaRadarTWR),
+                                    ExportarResultadosP3.Indicador(
+                                        avion.perdidaRadarTWR),
 
                                 ["Perdida operativa Radar TMA"] =
-                                ExportarResultadosP3.Indicador(
-                                    avion.perdidaRadarTMA),
+                                    ExportarResultadosP3.Indicador(
+                                        avion.perdidaRadarTMA),
 
                                 ["Tiempo entre pasos 0,5 NM s"] =
                                     ExportarResultadosP3.Numero(
@@ -5486,7 +5511,79 @@ namespace GUI_ASTERIX
 
                         fila["Inc Estela TWR total"] =
                             ExportarResultadosP3.Indicador(
-                                avion.perdidaEstelaTWR);
+                                avion.incumplimientoTotalEstelaTWR);
+                        // ==========================================
+                        // RECUENTO DE INCUMPLIMIENTOS POR PAREJA
+                        // ==========================================
+
+                        int numeroIncumplimientos = 0;
+
+                        if (avion.incumplimientoRadarTWR == true)
+                            numeroIncumplimientos++;
+
+                        if (avion.incumplimientoRadarTMA == true)
+                            numeroIncumplimientos++;
+
+                        if (avion.incumplimientoTotalEstelaTWR == true)
+                            numeroIncumplimientos++;
+
+                        if (avion.incumplimientoEstelaTMA == true)
+                            numeroIncumplimientos++;
+
+                        if (loa?.incumple == true)
+                            numeroIncumplimientos++;
+
+                        // ==========================================
+                        // RECUENTO DE PÉRDIDAS OPERATIVAS
+                        // ==========================================
+
+                        int numeroPerdidas = 0;
+
+                        if (avion.perdidaRadarTWR == true)
+                            numeroPerdidas++;
+
+                        if (avion.perdidaRadarTMA == true)
+                            numeroPerdidas++;
+
+                        if (avion.perdidaEstelaTWR == true)
+                            numeroPerdidas++;
+
+                        if (avion.perdidaEstelaTMA == true)
+                            numeroPerdidas++;
+
+                        // Exportar recuentos observados.
+
+                        bool hayPareja =
+                            avion.avionPrecedente?.planVuelo != null;
+
+                        bool fueraTMA =
+                            avion.motivoSeparacionP3 ==
+                            "PRECEDENTE FUERA DE TMA";
+
+                        bool hayDatosIncumplimiento =
+                            avion.incumplimientoRadarTWR.HasValue ||
+                            avion.incumplimientoRadarTMA.HasValue ||
+                            avion.incumplimientoTotalEstelaTWR.HasValue ||
+                            avion.incumplimientoEstelaTMA.HasValue ||
+                            loa?.incumple != null;
+
+                        bool hayDatosOperativos =
+                            avion.perdidaRadarTWR.HasValue ||
+                            avion.perdidaRadarTMA.HasValue ||
+                            avion.perdidaEstelaTWR.HasValue ||
+                            avion.perdidaEstelaTMA.HasValue;
+
+                        fila["Numero incumplimientos"] =
+                            hayPareja && (hayDatosIncumplimiento || fueraTMA)
+                                ? numeroIncumplimientos.ToString()
+                                : "N/A";
+
+                        fila["Numero perdidas operativas"] =
+                            hayPareja && (hayDatosOperativos ||
+                                          (fueraTMA &&
+                                           avion.incumplimientoTiempoEstelaTWR != true))
+                                ? numeroPerdidas.ToString()
+                                : "N/A";
 
                         AgregarCoberturaSeparacionesCSV_P3(
                             fila, avion);
@@ -6252,20 +6349,16 @@ namespace GUI_ASTERIX
             const string noCumple = "NO CUMPLE";
             const string sinDatos = "SIN DATOS";
 
-            // Comprobar que existe la pareja.
             if (avion?.planVuelo == null ||
                 avion.avionPrecedente?.planVuelo == null)
             {
                 return (sinDatos, sinDatos, sinDatos);
             }
 
-            // Comprobar si el precedente ya había abandonado
-            // la TMA antes del paso del seguidor por 0,5 NM.
             bool precedenteFueraTMA =
                 avion.motivoSeparacionP3 ==
                 "PRECEDENTE FUERA DE TMA";
 
-            // Obtener el resultado LoA.
             resultadosLoAP3.TryGetValue(
                 avion.planVuelo,
                 out var loa);
@@ -6276,32 +6369,39 @@ namespace GUI_ASTERIX
             bool estelaEvaluada =
                 avion.estadoEstelaP3 == "EVALUADA";
 
-            bool aplicaTiempoEstela =
+            bool estelaConocida =
+                estelaNoAplica || estelaEvaluada;
+
+            bool aplicaEstelaTWR =
+                double.IsFinite(avion.minimaEstelaTWR) ||
                 double.IsFinite(avion.tiempoMinimoEstelaTWR);
 
-            bool incumpleTiempoEstela =
-                avion.incumplimientoTiempoEstelaTWR == true;
+            bool aplicaEstelaTMA =
+                double.IsFinite(avion.minimaEstelaTMA);
 
-            bool faltaTiempoEstela =
-                aplicaTiempoEstela &&
-                !avion.incumplimientoTiempoEstelaTWR.HasValue;
+            bool aplicaTiempo =
+                double.IsFinite(avion.tiempoMinimoEstelaTWR);
 
             string estadoTWR;
             string estadoTMA;
 
-            // ========================================
-            // 1. SEPARACIÓN TWR
-            // ========================================
+            // ======================================
+            // 1. INCUMPLIMIENTOS TWR
+            // ======================================
 
-            if (incumpleTiempoEstela ||
-                avion.perdidaRadarTWR == true ||
-                avion.perdidaEstelaTWR == true ||
+            if (avion.incumplimientoRadarTWR == true ||
+                avion.incumplimientoTotalEstelaTWR == true ||
                 loa?.incumple == true)
             {
                 estadoTWR = noCumple;
             }
-            else if (faltaTiempoEstela ||
-                     (!estelaNoAplica && !estelaEvaluada))
+            else if (!estelaConocida)
+            {
+                estadoTWR = sinDatos;
+            }
+            else if (aplicaTiempo &&
+                     !avion.incumplimientoTiempoEstelaTWR
+                         .HasValue)
             {
                 estadoTWR = sinDatos;
             }
@@ -6309,10 +6409,11 @@ namespace GUI_ASTERIX
             {
                 estadoTWR = cumple;
             }
-            else if (!avion.perdidaRadarTWR.HasValue ||
+            else if (!avion.incumplimientoRadarTWR.HasValue ||
                      loa?.incumple == null ||
-                     (double.IsFinite(avion.minimaEstelaTWR) &&
-                      !avion.perdidaEstelaTWR.HasValue))
+                     (aplicaEstelaTWR &&
+                      !avion.incumplimientoTotalEstelaTWR
+                          .HasValue))
             {
                 estadoTWR = sinDatos;
             }
@@ -6321,12 +6422,12 @@ namespace GUI_ASTERIX
                 estadoTWR = cumple;
             }
 
-            // ========================================
-            // 2. SEPARACIÓN TMA
-            // ========================================
+            // ======================================
+            // 2. INCUMPLIMIENTOS TMA
+            // ======================================
 
-            if (avion.perdidaRadarTMA == true ||
-                avion.perdidaEstelaTMA == true)
+            if (avion.incumplimientoRadarTMA == true ||
+                avion.incumplimientoEstelaTMA == true)
             {
                 estadoTMA = noCumple;
             }
@@ -6334,10 +6435,10 @@ namespace GUI_ASTERIX
             {
                 estadoTMA = cumple;
             }
-            else if (!avion.perdidaRadarTMA.HasValue ||
-                     (!estelaNoAplica && !estelaEvaluada) ||
-                     (double.IsFinite(avion.minimaEstelaTMA) &&
-                      !avion.perdidaEstelaTMA.HasValue))
+            else if (!avion.incumplimientoRadarTMA.HasValue ||
+                     !estelaConocida ||
+                     (aplicaEstelaTMA &&
+                      !avion.incumplimientoEstelaTMA.HasValue))
             {
                 estadoTMA = sinDatos;
             }
@@ -6346,9 +6447,9 @@ namespace GUI_ASTERIX
                 estadoTMA = cumple;
             }
 
-            // ========================================
+            // ======================================
             // 3. RESULTADO GLOBAL
-            // ========================================
+            // ======================================
 
             string estadoGlobal;
 
@@ -6368,6 +6469,36 @@ namespace GUI_ASTERIX
             }
 
             return (estadoTWR, estadoTMA, estadoGlobal);
+        }
+        private void LiberarColeccionesP3()
+        {
+            mensajesVisiblesP3.Clear();
+            mensajesVisiblesP3.TrimExcess();
+
+            avionesP3.Clear();
+            avionesP3.TrimExcess();
+
+            resultadosLoAP3.Clear();
+            resultadosLoAP3.TrimExcess();
+
+            tiemposSalidaP3.Clear();
+            tiemposSalidaP3.TrimExcess();
+
+            motivosSalidaP3.Clear();
+            motivosSalidaP3.TrimExcess();
+
+            intervalosP3.Clear();
+            intervalosP3.TrimExcess();
+
+            deteccionesNoAsociadasP3.Clear();
+            deteccionesNoAsociadasP3.TrimExcess();
+
+            coberturaHorizontalTMAP3.Clear();
+            coberturaOperativaTMAP3.Clear();
+
+            LimpiarCachesCargaP3();
+
+            LimpiarEstudioVirajes24L();
         }
     }
 }

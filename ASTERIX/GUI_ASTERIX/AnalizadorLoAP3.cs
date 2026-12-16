@@ -255,11 +255,16 @@ namespace P3
                 resultado.categoriaSeguidor,
                 resultado.mismaSID.Value);
 
-            if (!double.IsFinite(separacionTWR))
+            if (!double.IsFinite(separacionTWR) ||
+                !double.IsFinite(resultado.minimaNM))
             {
-                resultado.estado = "SIN SEPARACIÓN TWR";
+                resultado.incumple = null;
+                resultado.estado = "SIN DATOS";
+
                 return resultado;
             }
+
+            // LoA únicamente considera la distancia horizontal.
 
             resultado.incumple =
                 separacionTWR < resultado.minimaNM;

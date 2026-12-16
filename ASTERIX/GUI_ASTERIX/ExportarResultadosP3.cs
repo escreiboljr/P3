@@ -71,6 +71,8 @@ namespace P3
             "Estado separacion",
 
             "Inc Estela TWR total",
+            "Numero incumplimientos",
+            "Numero perdidas operativas",
             "Hora salida TMA precedente",
             "Motivo salida TMA precedente",
             "Hora salida TMA seguidor",
