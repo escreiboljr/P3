@@ -2941,10 +2941,31 @@ namespace GUI_ASTERIX
                     foreach (AvionSimulacion avion in avionesP3
                         .Where(a =>
                             a.planVuelo != null &&
-                            a.mensajesRadarP3 != null &&
-                            a.mensajesRadarP3.Count > 0)
+                            (a.planVuelo.pistaDespegue == "24L" ||
+                             a.planVuelo.pistaDespegue == "06R"))
                         .OrderBy(a => a.planVuelo.atot))
                     {
+                        if (avion.mensajesRadarP3 == null ||
+                            avion.mensajesRadarP3.Count == 0)
+                        {
+                            avion.separacionTWR = double.NaN;
+                            avion.separacionMinimaTMA = double.NaN;
+                            avion.tiempoSeparacionMinimaTMA = double.NaN;
+
+                            avion.motivoSeparacionP3 = "SIN DATOS";
+                            avion.estadoEstelaP3 = "SIN DATOS";
+
+                            avion.perdidaRadarTWR = null;
+                            avion.perdidaRadarTMA = null;
+
+                            avion.perdidaEstelaTWR = null;
+                            avion.perdidaEstelaTMA = null;
+
+                            avion.incumplimientoTiempoEstelaTWR = null;
+                            avion.tiempoMinimoEstelaTWR = double.NaN;
+
+                            continue;
+                        }
                         // Separación TWR
                         avion.separacionTWR =
                             CalcularSeparacionTWRP3(avion);
@@ -3177,93 +3198,106 @@ namespace GUI_ASTERIX
                     // 5. RESUMEN FINAL
                     // ==========================================
 
+                    var vuelosEstudiados = avionesP3
+                        .Where(a =>
+                            a.planVuelo != null &&
+                            (a.planVuelo.pistaDespegue == "24L" ||
+                             a.planVuelo.pistaDespegue == "06R"))
+                        .ToList();
 
-                    // Contabilizar las salidas de la TMA según su motivo
-                    int salidasGeograficas = motivosSalidaP3.Values.Count(
-                        motivo => motivo == "LÍMITE GEOGRÁFICO");
+                    var resultadosSeparacion = vuelosEstudiados
+                        .Select(a => ClasificarSeparacionP3(a))
+                        .ToList();
 
-                    int salidasPorAltitud = motivosSalidaP3.Values.Count(
-                        motivo => motivo == "ALTITUD SUPERIOR A 6000 FT");
+                    int totalAviones = vuelosEstudiados.Count;
 
-                    int salidasTotales = tiemposSalidaP3.Count;
+                    int totalParejas = vuelosEstudiados.Count(a =>
+                        a.avionPrecedente?.planVuelo != null);
 
+                    int precedentesFueraTMA = vuelosEstudiados.Count(a =>
+                        a.motivoSeparacionP3 ==
+                        "PRECEDENTE FUERA DE TMA");
+
+                    // TWR
+
+                    int cumpleTWR = resultadosSeparacion.Count(r =>
+                        r.twr == "CUMPLE");
+
+                    int noCumpleTWR = resultadosSeparacion.Count(r =>
+                        r.twr == "NO CUMPLE");
+
+                    int sinDatosTWR = resultadosSeparacion.Count(r =>
+                        r.twr == "SIN DATOS");
+
+                    // TMA
+
+                    int cumpleTMA = resultadosSeparacion.Count(r =>
+                        r.tma == "CUMPLE");
+
+                    int noCumpleTMA = resultadosSeparacion.Count(r =>
+                        r.tma == "NO CUMPLE");
+
+                    int sinDatosTMA = resultadosSeparacion.Count(r =>
+                        r.tma == "SIN DATOS");
+
+                    // GLOBAL
+
+                    int cumpleGlobal = resultadosSeparacion.Count(r =>
+                        r.global == "CUMPLE");
+
+                    int noCumpleGlobal = resultadosSeparacion.Count(r =>
+                        r.global == "NO CUMPLE");
+
+                    int sinDatosGlobal = resultadosSeparacion.Count(r =>
+                        r.global == "SIN DATOS");
+
+                    int evaluadosGlobal =
+                        cumpleGlobal + noCumpleGlobal;
+
+                    double porcentajeEvaluado = totalAviones > 0
+                        ? 100.0 * evaluadosGlobal / totalAviones
+                        : 0.0;
 
                     MessageBox.Show(
-                        "RESUMEN PROYECTO 3\n\n" +
+                        "SEPARACIONES TWR / TMA\n\n" +
 
-                        "PLANES DE VUELO\n" +
-                        "Planes cargados: " + planesVueloP3.Count +
-                        "\nAviones con radar: " +
-                        avionesP3.Count(a =>
-                            a.mensajesRadarP3 != null &&
-                            a.mensajesRadarP3.Count > 0) +
+                        "Despegues estudiados: " + totalAviones +
+                        "\nParejas consecutivas: " + totalParejas +
+                        "\nPrecedente fuera de TMA: " +
+                        precedentesFueraTMA +
 
-                        "\n\nSEPARACIONES CALCULADAS\n" +
-                        "TWR calculadas: " + separacionesCalculadas +
-                        "\nTWR no calculadas: " + separacionesNoCalculadas +
-                        "\nTMA calculadas: " + minimasCalculadas +
+                        "\n\nSEPARACIÓN TWR\n" +
+                        "CUMPLE: " + cumpleTWR +
+                        "\nNO CUMPLE: " + noCumpleTWR +
+                        "\nSIN DATOS: " + sinDatosTWR +
 
+                        "\n\nSEPARACIÓN TMA\n" +
+                        "CUMPLE: " + cumpleTMA +
+                        "\nNO CUMPLE: " + noCumpleTMA +
+                        "\nSIN DATOS: " + sinDatosTMA +
 
-                        "\n\nSALIDAS DE TMA\n" +
-                        "Por límite geográfico: " + salidasGeograficas +
-                        "\nPor altitud: " + salidasPorAltitud +
-                        "\nTotal salidas registradas: " + salidasTotales +
+                        "\n\nRESULTADO GLOBAL\n" +
+                        "CUMPLE: " + cumpleGlobal +
+                        "\nNO CUMPLE: " + noCumpleGlobal +
+                        "\nSIN DATOS: " + sinDatosGlobal +
 
+                        "\n\nPorcentaje evaluado: " +
+                        porcentajeEvaluado.ToString("F2") + " %" +
 
-                        "\n\nINCUMPLIMIENTOS HORIZONTALES RADAR\n" +
-                        "Radar TWR (< 3 NM): " +
-                        incumplimientosRadarTWR +
-                        "\nRadar TMA (< 3 NM): " +
-                        incumplimientosRadarTMA +
-
-
-                        "\n\nINCUMPLIMIENTOS POR ESTELA\n" +
-                        "Estela TWR por distancia: " +
-                        incumplimientosEstelaTWR +
-                        "\nEstela TWR por tiempo: " +
-                        incumplimientosTiempoEstelaTWR +
-                        "\nEstela TWR total sin duplicados: " +
-                        incumplimientosTotalesEstelaTWR +
-                        "\nEstela TMA: " +
-                        incumplimientosEstelaTMA +
-
-
-                        "\n\nPÉRDIDAS OPERATIVAS\n" +
+                        "\n\nINCUMPLIMIENTOS POR NORMA\n" +
                         "Radar TWR: " + perdidasRadarTWR +
                         "\nRadar TMA: " + perdidasRadarTMA +
                         "\nEstela TWR: " + perdidasEstelaTWR +
                         "\nEstela TMA: " + perdidasEstelaTMA +
+                        "\nLoA TWR: " + loaIncumplimientos +
 
-                        "\n\nALTITUDES NO EVALUABLES\n" +
-                        "TWR: " + sinAltitudTWR +
-                        "\nTMA: " + sinAltitudTMA +
+                        (estadoCalculoLoA != "CALCULADA"
+                            ? "\n\nLoA: " + estadoCalculoLoA
+                            : ""),
 
-                        "\n\nSEPARACIÓN LoA (SOLO TWR)\n" +
-                        "Estado: " + estadoCalculoLoA +
-                        "\nParejas evaluadas: " + loaEvaluadas +
-                        "\nIncumplimientos: " + loaIncumplimientos +
-                        "\nNo evaluables: " + loaNoEvaluables +
-
-                        "\n\nCOMPROBACIÓN DE ALTITUDES\n" +
-                        "TWR con altitudes válidas: " +
-                        altitudesTWRCalculadas +
-
-                        "\nAviones con altitudes TMA: " +
-                        avionesConAltitudesTMA +
-
-                        "\nMuestras TMA con altitudes: " +
-                        totalMuestrasAltitudTMA +
-
-                        "\nMenor diferencia altitud TWR: " +
-                        (double.IsFinite(minimaDiferenciaAltitudTWR)
-                            ? minimaDiferenciaAltitudTWR.ToString("F0") +
-                              " ft"
-                            : "N/A"),
-
-                        "Proyecto 3 - Resultados",
+                        "Resultados separaciones P3",
                         MessageBoxButtons.OK,
-                        MessageBoxIcon.Information
-                    );
+                        MessageBoxIcon.Information);
                 }
                 catch (Exception ex)
                 {
@@ -5112,11 +5146,11 @@ namespace GUI_ASTERIX
                         new List<Dictionary<string, string>>();
 
                     foreach (AvionSimulacion avion in avionesP3
-                        .Where(a =>
-                            a.planVuelo != null &&
-                            a.mensajesRadarP3 != null &&
-                            a.mensajesRadarP3.Count > 0)
-                        .OrderBy(a => a.planVuelo.atot))
+                    .Where(a =>
+                        a.planVuelo != null &&
+                        (a.planVuelo.pistaDespegue == "24L" ||
+                         a.planVuelo.pistaDespegue == "06R"))
+                    .OrderBy(a => a.planVuelo.atot))
                     {
                         PlanVueloP3 seguidor = avion.planVuelo;
 
@@ -5221,6 +5255,9 @@ namespace GUI_ASTERIX
                             ? loa.minimaNM
                             : double.NaN;
 
+                        var estadoSeparacion =
+                            ClasificarSeparacionP3(avion);
+
                         // =====================================
                         // 7. CREAR FILA DEL CSV
                         // =====================================
@@ -5266,12 +5303,12 @@ namespace GUI_ASTERIX
                                     diferenciaAltitudTMA, 0),
 
                                 ["Inc Radar TWR"] =
-                                ExportarResultadosP3.Indicador(
-                                    incumpleRadarTWR),
+                                    ExportarResultadosP3.Indicador(
+                                        avion.perdidaRadarTWR),
 
                                 ["Inc Radar TMA"] =
-                                ExportarResultadosP3.Indicador(
-                                    incumpleRadarTMA),
+                                    ExportarResultadosP3.Indicador(
+                                        avion.perdidaRadarTMA),
 
                                 ["Perdida operativa Radar TWR"] =
                                 ExportarResultadosP3.Indicador(
@@ -5372,17 +5409,14 @@ namespace GUI_ASTERIX
                                 ExportarResultadosP3.Texto(
                                     seguidor.pistaDespegue),
 
+                                ["Estado TWR"] =
+                                    estadoSeparacion.twr,
+
+                                ["Estado TMA"] =
+                                    estadoSeparacion.tma,
+
                                 ["Estado separacion"] =
-                                ExportarResultadosP3.Texto(
-                                    avion.motivoSeparacionP3),
-
-                                ["Estado estela"] =
-                                ExportarResultadosP3.Texto(
-                                    avion.estadoEstelaP3),
-
-                                ["Estado LoA"] =
-                                ExportarResultadosP3.Texto(
-                                    loa?.estado)
+                                    estadoSeparacion.global
                             };
 
 
@@ -5446,33 +5480,14 @@ namespace GUI_ASTERIX
                                 tiempoPasoSeguidor05);
 
 
-                        // Comprobar qué criterios de estela son aplicables
-                        bool aplicaDistancia =
-                            double.IsFinite(avion.minimaEstelaTWR);
+                        // Incumplimiento de estela:
+                        // (distancia horizontal AND distancia vertical)
+                        // OR tiempo insuficiente.
 
-                        bool aplicaTiempo =
-                            double.IsFinite(avion.tiempoMinimoEstelaTWR);
-
-                        // Incumplimiento total sin duplicar parejas
-                        bool? incumpleEstelaTotal = null;
-
-                        if (avion.incumplimientoEstelaTWR == true ||
-                            avion.incumplimientoTiempoEstelaTWR == true)
-                        {
-                            incumpleEstelaTotal = true;
-                        }
-                        else if ((aplicaDistancia || aplicaTiempo) &&
-                            (!aplicaDistancia ||
-                             avion.incumplimientoEstelaTWR == false) &&
-                            (!aplicaTiempo ||
-                             avion.incumplimientoTiempoEstelaTWR == false))
-                        {
-                            incumpleEstelaTotal = false;
-                        }
-
-                        // Añadir el resultado total al CSV
                         fila["Inc Estela TWR total"] =
-                            ExportarResultadosP3.Indicador(incumpleEstelaTotal);
+                            ExportarResultadosP3.Indicador(
+                                avion.perdidaEstelaTWR);
+
                         AgregarCoberturaSeparacionesCSV_P3(
                             fila, avion);
 
@@ -6229,6 +6244,130 @@ namespace GUI_ASTERIX
                 this,
                 avionesP3,
                 resultadosLoAP3);
+        }
+        private (string twr, string tma, string global)
+    ClasificarSeparacionP3(AvionSimulacion avion)
+        {
+            const string cumple = "CUMPLE";
+            const string noCumple = "NO CUMPLE";
+            const string sinDatos = "SIN DATOS";
+
+            // Comprobar que existe la pareja.
+            if (avion?.planVuelo == null ||
+                avion.avionPrecedente?.planVuelo == null)
+            {
+                return (sinDatos, sinDatos, sinDatos);
+            }
+
+            // Comprobar si el precedente ya había abandonado
+            // la TMA antes del paso del seguidor por 0,5 NM.
+            bool precedenteFueraTMA =
+                avion.motivoSeparacionP3 ==
+                "PRECEDENTE FUERA DE TMA";
+
+            // Obtener el resultado LoA.
+            resultadosLoAP3.TryGetValue(
+                avion.planVuelo,
+                out var loa);
+
+            bool estelaNoAplica =
+                avion.estadoEstelaP3 == "NO APLICA";
+
+            bool estelaEvaluada =
+                avion.estadoEstelaP3 == "EVALUADA";
+
+            bool aplicaTiempoEstela =
+                double.IsFinite(avion.tiempoMinimoEstelaTWR);
+
+            bool incumpleTiempoEstela =
+                avion.incumplimientoTiempoEstelaTWR == true;
+
+            bool faltaTiempoEstela =
+                aplicaTiempoEstela &&
+                !avion.incumplimientoTiempoEstelaTWR.HasValue;
+
+            string estadoTWR;
+            string estadoTMA;
+
+            // ========================================
+            // 1. SEPARACIÓN TWR
+            // ========================================
+
+            if (incumpleTiempoEstela ||
+                avion.perdidaRadarTWR == true ||
+                avion.perdidaEstelaTWR == true ||
+                loa?.incumple == true)
+            {
+                estadoTWR = noCumple;
+            }
+            else if (faltaTiempoEstela ||
+                     (!estelaNoAplica && !estelaEvaluada))
+            {
+                estadoTWR = sinDatos;
+            }
+            else if (precedenteFueraTMA)
+            {
+                estadoTWR = cumple;
+            }
+            else if (!avion.perdidaRadarTWR.HasValue ||
+                     loa?.incumple == null ||
+                     (double.IsFinite(avion.minimaEstelaTWR) &&
+                      !avion.perdidaEstelaTWR.HasValue))
+            {
+                estadoTWR = sinDatos;
+            }
+            else
+            {
+                estadoTWR = cumple;
+            }
+
+            // ========================================
+            // 2. SEPARACIÓN TMA
+            // ========================================
+
+            if (avion.perdidaRadarTMA == true ||
+                avion.perdidaEstelaTMA == true)
+            {
+                estadoTMA = noCumple;
+            }
+            else if (precedenteFueraTMA)
+            {
+                estadoTMA = cumple;
+            }
+            else if (!avion.perdidaRadarTMA.HasValue ||
+                     (!estelaNoAplica && !estelaEvaluada) ||
+                     (double.IsFinite(avion.minimaEstelaTMA) &&
+                      !avion.perdidaEstelaTMA.HasValue))
+            {
+                estadoTMA = sinDatos;
+            }
+            else
+            {
+                estadoTMA = cumple;
+            }
+
+            // ========================================
+            // 3. RESULTADO GLOBAL
+            // ========================================
+
+            string estadoGlobal;
+
+            if (estadoTWR == noCumple ||
+                estadoTMA == noCumple)
+            {
+                estadoGlobal = noCumple;
+            }
+            else if (estadoTWR == sinDatos ||
+                     estadoTMA == sinDatos)
+            {
+                estadoGlobal = sinDatos;
+            }
+            else
+            {
+                estadoGlobal = cumple;
+            }
+
+            return (estadoTWR, estadoTMA, estadoGlobal);
         }
     }
 }

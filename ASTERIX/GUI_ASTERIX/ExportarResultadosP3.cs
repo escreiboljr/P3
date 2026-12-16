@@ -66,9 +66,9 @@ namespace P3
 
 
             "Runway DEP",
+            "Estado TWR",
+            "Estado TMA",
             "Estado separacion",
-            "Estado estela",
-            "Estado LoA",
 
             "Inc Estela TWR total",
             "Hora salida TMA precedente",
