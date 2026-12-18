@@ -75,6 +75,10 @@ namespace GUI_ASTERIX
             // inicializar el formulario y configurar el temporizador y el mapa
             InitializeComponent();
 
+            p3ToolStripMenuItem.DropDownItems.Add(
+            "Gráficas de resultados", null,
+            (senderGraficas, eventoGraficas) => GraficasP3.Generar(this));
+
             CrearEscalaHeatmap();
             panelLeyendaHeatmap.Visible = false;
 
