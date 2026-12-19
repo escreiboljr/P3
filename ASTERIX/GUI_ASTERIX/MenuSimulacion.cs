@@ -31,6 +31,7 @@ namespace GUI_ASTERIX
 {
     public partial class MenuSimulacion : Form
     {
+        private bool generandoGraficasEstudios;
         private BarraTiempoPersonalizada barraTiempoNueva;
         private BarraTiempoPersonalizada barraVelocidadNueva;
         private double TiempoActual = 0;
@@ -74,10 +75,6 @@ namespace GUI_ASTERIX
         {
             // inicializar el formulario y configurar el temporizador y el mapa
             InitializeComponent();
-
-            p3ToolStripMenuItem.DropDownItems.Add(
-            "Gráficas de resultados", null,
-            (senderGraficas, eventoGraficas) => GraficasP3.Generar(this));
 
             CrearEscalaHeatmap();
             panelLeyendaHeatmap.Visible = false;
@@ -5145,9 +5142,10 @@ namespace GUI_ASTERIX
             }
         }
 
-        private void exportarResultadosToolStripMenuItem_Click(object sender, EventArgs e)
+        private async void exportarResultadosToolStripMenuItem_Click(object sender, EventArgs e)
         {
             ExportarResultadosCSV_P3();
+            await GenerarEstudioEnMemoria(false);
         }
 
         private void ExportarResultadosCSV_P3()
@@ -5661,13 +5659,14 @@ namespace GUI_ASTERIX
                 ObtenerTrayectoriaP3);
         }
 
-        private void virajes24LToolStripMenuItem_Click(object sender, EventArgs e)
+        private async void virajes24LToolStripMenuItem_Click(object sender, EventArgs e)
         {
             ControladorVirajes24L.AnalizarYExportar(
                this,
                avionesP3,
                ListaMensajes.Count > 0,
                MostrarEstudioVirajes24L);
+            await GenerarEstudioEnMemoria(true);
         }
 
         private GMapOverlay? capaEstudioVirajes24L;
@@ -6503,6 +6502,86 @@ namespace GUI_ASTERIX
             LimpiarCachesCargaP3();
 
             LimpiarEstudioVirajes24L();
+        }
+
+        private GraficasSeparaciones.Pareja PrepararParejaGraficas(
+    AvionSimulacion a)
+        {
+            resultadosLoAP3.TryGetValue(a.planVuelo, out var loa);
+            // Misma comparación simultánea que en la exportación de separaciones.
+            double t = a.tiempoSeparacionMinimaTMA;
+            double vertical = double.NaN;
+            if (double.IsFinite(t) &&
+                ObtenerAltitudPresionInterpoladaP3(a, t, out double hs) &&
+                ObtenerAltitudPresionInterpoladaP3(a.avionPrecedente, t, out double hp))
+                vertical = Math.Abs(hs - hp);
+
+            // Se calcula para todas las parejas, incluso cuando no se exige tiempo de estela.
+            double intervalo = CalcularIntervaloPasos05P3(a, out _, out _);
+            return new GraficasSeparaciones.Pareja(
+                a.planVuelo.pistaDespegue, a.separacionTWR, a.separacionMinimaTMA,
+                a.diferenciaAltitudTWR, vertical, intervalo, a.tiempoMinimoEstelaTWR,
+                loa?.minimaNM ?? double.NaN, a.minimaEstelaTWR, a.minimaEstelaTMA,
+                loa?.mismaSID, a.incumplimientoTiempoEstelaTWR, a.incumplimientoEstelaTWR,
+                new bool?[] { a.incumplimientoRadarTWR, a.incumplimientoRadarTMA,
+                a.incumplimientoTotalEstelaTWR, a.incumplimientoEstelaTMA, loa?.incumple },
+                new bool?[] { a.perdidaRadarTWR, a.perdidaRadarTMA, a.perdidaEstelaTWR, a.perdidaEstelaTMA },
+                ClasificarSeparacionP3(a));
+        }
+
+        private async Task GenerarEstudioEnMemoria(bool virajes)
+        {
+            if (generandoGraficasEstudios) return;
+            string titulo = virajes ? "Gráficas de virajes 24L" : "Gráficas de separaciones";
+            generandoGraficasEstudios = true;
+            try
+            {
+                var vuelos = avionesP3.Where(a => a?.planVuelo?.pistaDespegue is "24L" or "06R").ToArray();
+                if (!vuelos.Any(a => a.mensajesRadarP3?.Count > 0 &&
+                    (!virajes || a.planVuelo.pistaDespegue == "24L")))
+                {
+                    MessageBox.Show(this, "Primero carga los datos radar y los planes de vuelo del estudio.",
+                        titulo, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+                if (!virajes && !vuelos.Any(a => a.avionPrecedente?.planVuelo != null))
+                {
+                    MessageBox.Show(this, "No hay parejas de despegues consecutivos disponibles.", titulo);
+                    return;
+                }
+                using var selector = new FolderBrowserDialog
+                {
+                    Description = titulo + " · Elige dónde guardar las gráficas y estadísticas",
+                    UseDescriptionForTitle = true
+                };
+                if (selector.ShowDialog(this) != DialogResult.OK) return;
+                string destino = selector.SelectedPath;
+                UseWaitCursor = true;
+                string resumen;
+                if (virajes)
+                {
+                    // El analizador devuelve objetos sin escribir el CSV ni el KML de virajes.
+                    var resultados = AnalizadorVirajes24L.Analizar(vuelos);
+                    resumen = await Task.Run(() => GraficasVirajes.Generar(resultados, destino));
+                }
+                else
+                {
+                    var parejas = vuelos.Where(a => a.avionPrecedente?.planVuelo != null)
+                        .Select(PrepararParejaGraficas).ToArray();
+                    int total = vuelos.Length;
+                    resumen = await Task.Run(() => GraficasSeparaciones.Generar(parejas, total, destino));
+                }
+                if (!IsDisposed) MessageBox.Show(this, resumen, titulo, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            catch (Exception ex)
+            {
+                if (!IsDisposed) MessageBox.Show(this, ex.Message, titulo, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            finally
+            {
+                generandoGraficasEstudios = false;
+                if (!IsDisposed) UseWaitCursor = false;
+            }
         }
     }
 }

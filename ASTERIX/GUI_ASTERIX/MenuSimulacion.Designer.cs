@@ -62,6 +62,8 @@
             comprobacionesToolStripMenuItem = new ToolStripMenuItem();
             csvSidsToolStripMenuItem = new ToolStripMenuItem();
             thrToolStripMenuItem1 = new ToolStripMenuItem();
+            resultadosGeneralesToolStripMenuItem1 = new ToolStripMenuItem();
+            incumplimientoSeparacionToolStripMenuItem = new ToolStripMenuItem();
             timerSimulacion = new System.Windows.Forms.Timer(components);
             trackBarVelSimulacion = new TrackBar();
             dataGridAviones = new DataGridView();
@@ -97,8 +99,6 @@
             labelHeatmap0 = new Label();
             pictureBoxEscalaHeatmap = new PictureBox();
             labelDensTraf = new Label();
-            resultadosGeneralesToolStripMenuItem1 = new ToolStripMenuItem();
-            incumplimientoSeparacionToolStripMenuItem = new ToolStripMenuItem();
             menuStrip1.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)trackBarVelSimulacion).BeginInit();
             ((System.ComponentModel.ISupportInitialize)dataGridAviones).BeginInit();
@@ -256,42 +256,42 @@
             // cargarPlanDeVueloToolStripMenuItem
             // 
             cargarPlanDeVueloToolStripMenuItem.Name = "cargarPlanDeVueloToolStripMenuItem";
-            cargarPlanDeVueloToolStripMenuItem.Size = new Size(224, 26);
-            cargarPlanDeVueloToolStripMenuItem.Text = "Cargar plan de vuelo";
+            cargarPlanDeVueloToolStripMenuItem.Size = new Size(218, 26);
+            cargarPlanDeVueloToolStripMenuItem.Text = "Cargar departures";
             cargarPlanDeVueloToolStripMenuItem.Click += cargarPlanDeVueloToolStripMenuItem_Click;
             // 
             // exportarResultadosToolStripMenuItem
             // 
             exportarResultadosToolStripMenuItem.DropDownItems.AddRange(new ToolStripItem[] { resultadosGeneralesToolStripMenuItem, analisisNADPToolStripMenuItem, virajes24LToolStripMenuItem, estToolStripMenuItem });
             exportarResultadosToolStripMenuItem.Name = "exportarResultadosToolStripMenuItem";
-            exportarResultadosToolStripMenuItem.Size = new Size(224, 26);
+            exportarResultadosToolStripMenuItem.Size = new Size(218, 26);
             exportarResultadosToolStripMenuItem.Text = "Exportar resultados ";
             // 
             // resultadosGeneralesToolStripMenuItem
             // 
             resultadosGeneralesToolStripMenuItem.Name = "resultadosGeneralesToolStripMenuItem";
-            resultadosGeneralesToolStripMenuItem.Size = new Size(229, 26);
-            resultadosGeneralesToolStripMenuItem.Text = "Resultados Generales";
+            resultadosGeneralesToolStripMenuItem.Size = new Size(180, 26);
+            resultadosGeneralesToolStripMenuItem.Text = "Separaciones";
             resultadosGeneralesToolStripMenuItem.Click += exportarResultadosToolStripMenuItem_Click;
             // 
             // analisisNADPToolStripMenuItem
             // 
             analisisNADPToolStripMenuItem.Name = "analisisNADPToolStripMenuItem";
-            analisisNADPToolStripMenuItem.Size = new Size(229, 26);
+            analisisNADPToolStripMenuItem.Size = new Size(180, 26);
             analisisNADPToolStripMenuItem.Text = "Analisis NADP";
             analisisNADPToolStripMenuItem.Click += analisisNADPToolStripMenuItem_Click;
             // 
             // virajes24LToolStripMenuItem
             // 
             virajes24LToolStripMenuItem.Name = "virajes24LToolStripMenuItem";
-            virajes24LToolStripMenuItem.Size = new Size(229, 26);
+            virajes24LToolStripMenuItem.Size = new Size(180, 26);
             virajes24LToolStripMenuItem.Text = "Virajes 24L";
             virajes24LToolStripMenuItem.Click += virajes24LToolStripMenuItem_Click;
             // 
             // estToolStripMenuItem
             // 
             estToolStripMenuItem.Name = "estToolStripMenuItem";
-            estToolStripMenuItem.Size = new Size(229, 26);
+            estToolStripMenuItem.Size = new Size(180, 26);
             estToolStripMenuItem.Text = "Estudio THR";
             estToolStripMenuItem.Click += estToolStripMenuItem_Click;
             // 
@@ -299,7 +299,7 @@
             // 
             formularioToolStripMenuItem.DropDownItems.AddRange(new ToolStripItem[] { inputsGeneralesToolStripMenuItem, departuresConsecutivosToolStripMenuItem, nADPToolStripMenuItem, tHRToolStripMenuItem, virajesToolStripMenuItem });
             formularioToolStripMenuItem.Name = "formularioToolStripMenuItem";
-            formularioToolStripMenuItem.Size = new Size(224, 26);
+            formularioToolStripMenuItem.Size = new Size(218, 26);
             formularioToolStripMenuItem.Text = "Formulario";
             // 
             // inputsGeneralesToolStripMenuItem
@@ -341,7 +341,7 @@
             // 
             comprobacionesToolStripMenuItem.DropDownItems.AddRange(new ToolStripItem[] { csvSidsToolStripMenuItem, thrToolStripMenuItem1, resultadosGeneralesToolStripMenuItem1 });
             comprobacionesToolStripMenuItem.Name = "comprobacionesToolStripMenuItem";
-            comprobacionesToolStripMenuItem.Size = new Size(224, 26);
+            comprobacionesToolStripMenuItem.Size = new Size(218, 26);
             comprobacionesToolStripMenuItem.Text = "comprobaciones";
             // 
             // csvSidsToolStripMenuItem
@@ -357,6 +357,20 @@
             thrToolStripMenuItem1.Size = new Size(223, 26);
             thrToolStripMenuItem1.Text = "thr ";
             thrToolStripMenuItem1.Click += thrToolStripMenuItem1_Click;
+            // 
+            // resultadosGeneralesToolStripMenuItem1
+            // 
+            resultadosGeneralesToolStripMenuItem1.DropDownItems.AddRange(new ToolStripItem[] { incumplimientoSeparacionToolStripMenuItem });
+            resultadosGeneralesToolStripMenuItem1.Name = "resultadosGeneralesToolStripMenuItem1";
+            resultadosGeneralesToolStripMenuItem1.Size = new Size(223, 26);
+            resultadosGeneralesToolStripMenuItem1.Text = "resultados generales";
+            // 
+            // incumplimientoSeparacionToolStripMenuItem
+            // 
+            incumplimientoSeparacionToolStripMenuItem.Name = "incumplimientoSeparacionToolStripMenuItem";
+            incumplimientoSeparacionToolStripMenuItem.Size = new Size(268, 26);
+            incumplimientoSeparacionToolStripMenuItem.Text = "incumplimiento separacion";
+            incumplimientoSeparacionToolStripMenuItem.Click += incumplimientoSeparacionToolStripMenuItem_Click;
             // 
             // timerSimulacion
             // 
@@ -771,20 +785,6 @@
             labelDensTraf.Size = new Size(115, 15);
             labelDensTraf.TabIndex = 0;
             labelDensTraf.Text = "Densidad de trafico";
-            // 
-            // resultadosGeneralesToolStripMenuItem1
-            // 
-            resultadosGeneralesToolStripMenuItem1.DropDownItems.AddRange(new ToolStripItem[] { incumplimientoSeparacionToolStripMenuItem });
-            resultadosGeneralesToolStripMenuItem1.Name = "resultadosGeneralesToolStripMenuItem1";
-            resultadosGeneralesToolStripMenuItem1.Size = new Size(223, 26);
-            resultadosGeneralesToolStripMenuItem1.Text = "resultados generales";
-            // 
-            // incumplimientoSeparacionToolStripMenuItem
-            // 
-            incumplimientoSeparacionToolStripMenuItem.Name = "incumplimientoSeparacionToolStripMenuItem";
-            incumplimientoSeparacionToolStripMenuItem.Size = new Size(268, 26);
-            incumplimientoSeparacionToolStripMenuItem.Text = "incumplimiento separacion";
-            incumplimientoSeparacionToolStripMenuItem.Click += incumplimientoSeparacionToolStripMenuItem_Click;
             // 
             // MenuSimulacion
             // 
