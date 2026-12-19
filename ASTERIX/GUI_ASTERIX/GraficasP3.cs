@@ -25,10 +25,8 @@ namespace GUI_ASTERIX
         {
             ("Radar TWR", "Inc Radar TWR"),
             ("Radar TMA", "Inc Radar TMA"),
-            ("Estela TWR - distancia", "Inc Estela TWR distancia"),
-            ("Estela TWR - tiempo", "Inc Estela TWR tiempo"),
-            ("Estela TWR - total", "Inc Estela TWR total"),
-            ("Estela TMA - distancia", "Inc Estela TMA distancia"),
+            ("Estela TWR", "Inc Estela TWR total"),
+            ("Estela TMA", "Inc Estela TMA distancia"),
             ("LoA TWR", "Inc LoA")
         };
 
@@ -87,6 +85,8 @@ namespace GUI_ASTERIX
             lector.SetDelimiters(";");
             lector.HasFieldsEnclosedInQuotes = true;
             string[] cabeceras = lector.ReadFields() ?? throw new Exception("CSV vacío: " + ruta);
+            if (cabeceras.Length < 2)
+                throw new Exception("El CSV debe tener columnas separadas por punto y coma. Revisa " + Path.GetFileName(ruta));
             while (!lector.EndOfData)
             {
                 string[]? campos = lector.ReadFields();
@@ -145,6 +145,8 @@ namespace GUI_ASTERIX
             var parejas = sep.Where(f => !string.IsNullOrWhiteSpace(f["Precedente"]) &&
                 !f["Precedente"].Equals("N/A", StringComparison.OrdinalIgnoreCase)).ToList();
 
+            if (parejas.Count == 0 || vir.Count == 0)
+                throw new Exception("Faltan parejas de despegues o virajes de la pista 24L.");
             if (parejas.GroupBy(f => (f["Seguidor"], f["ATOT seguidor"], f["Runway DEP"])).Any(g => g.Count() > 1)
                 || vir.GroupBy(f => (f["Callsign"], f["ATOT"], f["Pista"])).Any(g => g.Count() > 1))
                 throw new Exception("Se han encontrado filas duplicadas en los resultados.");
@@ -156,7 +158,10 @@ namespace GUI_ASTERIX
             Posiciones(vir, Path.Combine(carpeta, "05_posicion_viraje.png"));
             Radial(vir, Path.Combine(carpeta, "06_radial_234.png"));
 
-            ExportarIndicadores(parejas, Incumplimientos, Path.Combine(carpeta, "incumplimientos_por_pista.csv"));
+            Control(sep, vir, carpeta);
+            ExportarIndicadores(parejas, Incumplimientos.Concat(new[] {
+                ("Estela TWR distancia","Inc Estela TWR distancia"),
+                ("Estela TWR tiempo","Inc Estela TWR tiempo") }).ToArray(), Path.Combine(carpeta, "incumplimientos_por_pista.csv"));
             ExportarIndicadores(parejas, Perdidas, Path.Combine(carpeta, "perdidas_por_pista.csv"));
             ExportarEstadisticas(parejas, vir, Path.Combine(carpeta, "estadisticas.csv"));
         }
@@ -201,130 +206,180 @@ namespace GUI_ASTERIX
             g.DrawLine(pen, x1, y1, x2, y2);
         }
 
+        private static void Control(List<Dictionary<string, string>> vuelos, List<Dictionary<string, string>> vir, string carpeta)
+        {
+            using var w = new StreamWriter(Path.Combine(carpeta, "control_separaciones.csv"), false, new UTF8Encoding(true));
+            w.WriteLine("Pista;Precedente;Seguidor;ATOT;TWR;TMA;Distancia TWR NM;Distancia minima TMA NM;Hora TWR;Salida precedente;Motivo salida");
+            foreach (var f in vuelos)
+            {
+                bool primera = string.IsNullOrWhiteSpace(f["Precedente"]) || f["Precedente"].Equals("N/A", StringComparison.OrdinalIgnoreCase);
+                bool fuera = TimeSpan.TryParse(f["Hora salida TMA precedente"], CultureInfo.InvariantCulture, out var fin)
+                    && TimeSpan.TryParse(f["ToD TWR"], CultureInfo.InvariantCulture, out var inicio) && fin <= inicio;
+                string Estado(string campo) => primera ? "Sin precedente" :
+                    double.IsFinite(Numero(f[campo])) ? "Medida" :
+                    fuera ? "Precedente fuera" : "Sin medida: revisar";
+                w.WriteLine(string.Join(";", f["Runway DEP"], f["Precedente"], f["Seguidor"], f["ATOT seguidor"],
+                    Estado("Distancia TWR NM"), Estado("Distancia minima TMA NM"), f["Distancia TWR NM"],
+                    f["Distancia minima TMA NM"], f["ToD TWR"], f["Hora salida TMA precedente"], f["Motivo salida TMA precedente"]));
+            }
+            using var resumen = new StreamWriter(Path.Combine(carpeta, "cobertura.csv"), false, new UTF8Encoding(true));
+            resumen.WriteLine("Grupo;Zona;Despegues;Sin precedente;Parejas;Con distancia;Precedente fuera sin medida;Otras sin medida");
+            foreach (var grupo in Grupos(vuelos))
+            {
+                var pares = grupo.Filas.Where(f => !string.IsNullOrWhiteSpace(f["Precedente"]) && !f["Precedente"].Equals("N/A", StringComparison.OrdinalIgnoreCase)).ToList();
+                foreach (var zona in new[] { "TWR", "TMA" })
+                {
+                    string campo = zona == "TWR" ? "Distancia TWR NM" : "Distancia minima TMA NM";
+                    var sin = pares.Where(f => !double.IsFinite(Numero(f[campo]))).ToList();
+                    int fuera = sin.Count(f => TimeSpan.TryParse(f["Hora salida TMA precedente"], CultureInfo.InvariantCulture, out var fin)
+                        && TimeSpan.TryParse(f["ToD TWR"], CultureInfo.InvariantCulture, out var inicio) && fin <= inicio);
+                    resumen.WriteLine($"{grupo.Grupo};{zona};{grupo.Filas.Count};{grupo.Filas.Count - pares.Count};{pares.Count};{pares.Count - sin.Count};{fuera};{sin.Count - fuera}");
+                }
+            }
+            var cruce = Contar(vir, "Cruza radial 234");
+            File.WriteAllText(Path.Combine(carpeta, "cruces_radial.csv"),
+                $"Cruces;Sin cruce observado;Sin determinar{Environment.NewLine}{cruce.Si};{cruce.No};{cruce.NA}", new UTF8Encoding(true));
+        }
+
+        private static void EjeY(Graphics g, string texto, RectangleF r)
+        {
+            var estado = g.Save();
+            g.TranslateTransform(r.Left - 100, r.Top + r.Height / 2);
+            g.RotateTransform(-90);
+            Texto(g, texto, 0, 0, 25, centro: true);
+            g.Restore(estado);
+        }
+
+        // Cada fila incluye todas las parejas. N/A puede significar que el criterio no aplica.
         private static void Barras(List<Dictionary<string, string>> filas,
             (string Nombre, string Columna)[] criterios, string titulo, Color color, string ruta)
         {
-            var recuentos = criterios.Select(c => Contar(filas, c.Columna)).ToArray();
-            double max = recuentos.Select(Porcentaje).Where(double.IsFinite).DefaultIfEmpty(0).Max();
-            double limite = Math.Max(1, Math.Ceiling(max * 1.25));
-            int alto = 215 + 83 * criterios.Length;
+            var datos = criterios.Select(c => Contar(filas, c.Columna)).ToArray();
+            int alto = 240 + 78 * datos.Length;
             Imagen(ruta, 1600, alto, g =>
             {
-                Texto(g, titulo, 38, 24, 40, true);
-                Texto(g, "Porcentaje calculado sobre los casos evaluables de cada criterio", 38, 80, 24);
-                const float izq = 420, ancho = 800, top = 150;
-                float fin = top + criterios.Length * 83;
-                for (int j = 0; j <= 5; j++)
+                Texto(g, titulo, 800, 14, 36, true, centro: true);
+                string[] nombres = criterios == Perdidas
+                    ? new[] { "Con pérdida", "Sin pérdida", "N/A" }
+                    : new[] { "No cumplen", "Sí cumplen", "N/A" };
+                Color[] colores = { color, Verde, Gris };
+                for (int i = 0; i < datos.Length; i++)
+                    Texto(g, criterios[i].Nombre, 24, 144 + 78 * i, 24, true);
+
+                for (int j = 0; j < 3; j++)
                 {
-                    float x = izq + ancho * j / 5;
-                    Linea(g, Color.Gainsboro, x, top - 8, x, fin);
-                    Texto(g, F(limite * j / 5, 1) + "%", x, fin + 9, 20, centro: true);
+                    int[] valores = datos.Select(d => j == 0 ? d.Si : j == 1 ? d.No : d.NA).ToArray();
+                    float x = 225 + 455 * j;
+                    float baseY = 120 + 78 * datos.Length;
+                    Texto(g, nombres[j], x + 172, 70, 27, true, centro: true);
+                    // Ejes independientes para distinguir incluso un único caso.
+                    int paso = Math.Max(1, (int)Math.Ceiling(valores.Max() / 4.0));
+                    for (int k = 0; k <= 4; k++)
+                    {
+                        float marca = x + 86 * k;
+                        Linea(g, Color.Gainsboro, marca, 120, marca, baseY);
+                        Texto(g, (paso * k).ToString(), marca, baseY + 9, 21, centro: true);
+                    }
+                    for (int i = 0; i < valores.Length; i++)
+                    {
+                        float y = 159 + 78 * i;
+                        float ancho = 86f * valores[i] / paso;
+                        Rectangulo(g, colores[j], x, y - 16, ancho, 32);
+                        Texto(g, valores[i].ToString(), x + ancho + 8, y - 14, 22);
+                    }
+                    Linea(g, Tinta, x, 120, x, baseY);
+                    Linea(g, Tinta, x, baseY, x + 344, baseY);
+                    Texto(g, "Número de parejas", x + 172, baseY + 47, 22, centro: true);
                 }
-                for (int i = 0; i < criterios.Length; i++)
-                {
-                    var c = recuentos[i];
-                    double p = Porcentaje(c);
-                    float y = top + i * 83;
-                    Texto(g, criterios[i].Nombre, 38, y + 13, 26, true);
-                    if (double.IsFinite(p))
-                        Rectangulo(g, color, izq, y + 7, (float)(ancho * p / limite), 39);
-                    string etiqueta = double.IsFinite(p)
-                        ? F(p) + "%  (" + c.Si + "/" + (c.Si + c.No) + ")"
-                        : "Sin casos evaluables";
-                    Texto(g, etiqueta, izq + (double.IsFinite(p) ? (float)(ancho * p / limite) : 0) + 10, y + 12, 24);
-                    Texto(g, "N/A: " + c.NA, 1355, y + 13, 22, color: Gris);
-                }
-                Texto(g, "N/A no equivale a cumplimiento: puede ser no evaluable o no aplicable.", 38, alto - 34, 20, color: Gris);
             });
         }
 
-        // Histograma común: los intervalos tienen anchura fija y se cuentan los valores.
         private static void Histograma(Graphics g, RectangleF r, double[] datos, double min, double max,
-            int intervalos, string titulo, string unidad, (double Valor, Color Color)[] referencias)
+            int intervalos, string titulo, string unidad, int total)
         {
-            Texto(g, titulo + " (n=" + datos.Length + ")", r.Left + r.Width / 2, r.Top - 55, 27, true, centro: true);
+            Texto(g, titulo, r.Left + r.Width / 2, r.Top - 68, 30, true, centro: true);
+            EjeY(g, unidad == "NM" ? "Número de parejas" : "Número de aeronaves", r);
+            int faltan = total - datos.Length;
             int[] cuenta = new int[intervalos];
             foreach (double n in datos)
             {
-                if (n < min || n > max) continue;
-                int i = Math.Min(intervalos - 1, (int)((n - min) / (max - min) * intervalos));
-                cuenta[i]++;
+                int i = (int)((n - min) / (max - min) * intervalos);
+                cuenta[Math.Clamp(i, 0, intervalos - 1)]++;
             }
-            int maxCuenta = Math.Max(1, (int)Math.Ceiling(cuenta.Max() / 4.0) * 4);
-            for (int i = 0; i <= 4; i++)
+            if (cuenta.Sum() + faltan != total || faltan < 0)
+                throw new InvalidOperationException("Revisa el recuento de " + titulo);
+
+            int paso = Math.Max(1, (int)Math.Ceiling(Math.Max(faltan, cuenta.Max()) / 5.0));
+            float escala = r.Height / (5 * paso);
+            float ancho = (r.Width - (faltan > 0 ? 125 : 0)) / intervalos;
+            float final = r.Left + intervalos * ancho;
+            for (int i = 0; i <= 5; i++)
             {
-                float y = r.Bottom - r.Height * i / 4;
+                float y = r.Bottom - i * paso * escala;
                 Linea(g, Color.Gainsboro, r.Left, y, r.Right, y);
-                Texto(g, (maxCuenta * i / 4).ToString(), r.Left - 53, y - 12, 19);
+                Texto(g, (paso * i).ToString(), r.Left - 39, y - 13, 21, centro: true);
             }
             for (int i = 0; i < intervalos; i++)
             {
-                float ancho = r.Width / intervalos;
-                float alto = r.Height * cuenta[i] / maxCuenta;
-                Rectangulo(g, Azul, r.Left + i * ancho + 1, r.Bottom - alto, ancho - 2, alto);
+                float alto = cuenta[i] * escala;
+                Rectangulo(g, Azul, r.Left + i * ancho, r.Bottom - alto, ancho * .94f, alto);
             }
-            for (int i = 0; i <= 5; i++)
+            int salto = (int)Math.Ceiling(intervalos / 8.0);
+            for (int i = 0; i <= intervalos; i += salto)
             {
-                float x = r.Left + r.Width * i / 5;
-                Texto(g, F(min + (max - min) * i / 5, unidad == "ft" ? 0 : 1), x, r.Bottom + 10, 20, centro: true);
+                double marca = min + (max - min) * i / intervalos;
+                Texto(g, F(marca, marca == Math.Round(marca) ? 0 : 1),
+                    r.Left + i * ancho, r.Bottom + 10, 20, centro: true);
             }
-            foreach (var referencia in referencias)
+            // La categoría sin medida se dibuja fuera de la escala numérica.
+            if (faltan > 0)
             {
-                if (referencia.Valor < min || referencia.Valor > max) continue;
-                float x = r.Left + (float)((referencia.Valor - min) / (max - min)) * r.Width;
-                Linea(g, referencia.Color, x, r.Top, x, r.Bottom, 3, true);
+                float x = r.Right - 43;
+                float alto = faltan * escala;
+                Rectangulo(g, Gris, x - 23, r.Bottom - alto, 46, alto);
+                Texto(g, faltan.ToString(), x, r.Bottom - alto - 32, 21, true, centro: true);
+                Texto(g, "N/A", x, r.Bottom + 10, 20, centro: true);
+                Linea(g, Tinta, x - 40, r.Bottom, x + 40, r.Bottom);
             }
             Linea(g, Tinta, r.Left, r.Top, r.Left, r.Bottom);
-            Linea(g, Tinta, r.Left, r.Bottom, r.Right, r.Bottom);
-            Texto(g, unidad, r.Left + r.Width / 2, r.Bottom + 42, 22, centro: true);
+            Linea(g, Tinta, r.Left, r.Bottom, final, r.Bottom);
+            string eje = unidad == "NM" ? "Distancia (NM)" :
+                unidad == "ft" ? "Altitud QNH (ft)" : "Radial magnético (°)";
+            Texto(g, eje, (r.Left + final) / 2, r.Bottom + 46, 23, centro: true);
         }
 
         private static void Distancias(List<Dictionary<string, string>> filas, string ruta)
         {
             double[] twr = Valores(filas, "Distancia TWR NM");
             double[] tma = Valores(filas, "Distancia minima TMA NM");
-            double max = Math.Max(4, Math.Ceiling(twr.Concat(tma).DefaultIfEmpty(4).Max()));
-            Imagen(ruta, 1600, 850, g =>
+            double max = Math.Max(4, 2 * Math.Ceiling(twr.Concat(tma).DefaultIfEmpty(4).Max() / 2));
+            Imagen(ruta, 1800, 730, g =>
             {
-                Texto(g, "Distribución de separaciones entre despegues", 40, 25, 40, true);
-                Texto(g, "Número de parejas por intervalo · línea roja: mínima radar de 3 NM", 40, 85, 24);
-                Histograma(g, new RectangleF(100, 220, 640, 495), twr, 0, max, (int)(max * 2),
-                    "TWR: distancia inicial", "NM", new[] { (3.0, Rojo) });
-                Histograma(g, new RectangleF(890, 220, 640, 495), tma, 0, max, (int)(max * 2),
-                    "TMA: distancia mínima", "NM", new[] { (3.0, Rojo) });
+                Histograma(g, new RectangleF(130, 100, 710, 510), twr, 0, max, (int)(max * 2),
+                    "Distancia inicial en TWR", "NM", filas.Count);
+                Histograma(g, new RectangleF(1030, 100, 710, 510), tma, 0, max, (int)(max * 2),
+                    "Distancia mínima en TMA", "NM", filas.Count);
             });
         }
 
         private static void Altitudes(List<Dictionary<string, string>> filas, string ruta)
         {
-            double[] datos = Valores(filas, "Altitud QNH estimada ft");
-            double min = Math.Floor(Math.Min(400, datos.DefaultIfEmpty(400).Min()) / 50) * 50;
-            double max = Math.Ceiling(Math.Max(550, datos.DefaultIfEmpty(550).Max()) / 50) * 50;
-            double media = datos.Length > 0 ? datos.Average() : double.NaN;
-            Imagen(ruta, 1500, 880, g =>
-            {
-                Texto(g, "Altitud estimada al inicio del viraje - RWY 24L", 40, 25, 40, true);
-                Texto(g, "Número de aeronaves por intervalo de 50 ft", 40, 85, 24);
-                Texto(g, "402 ft (gris)  |  500 ft (rojo)  |  Media: " + F(media, 1) + " ft (verde)", 40, 127, 24);
-                Histograma(g, new RectangleF(105, 235, 1320, 480), datos, min, max,
-                    Math.Max(1, (int)((max - min) / 50)), "Altitud QNH estimada", "ft",
-                    new[] { (402.0, Gris), (500.0, Rojo), (media, Verde) }.Where(a => double.IsFinite(a.Item1)).ToArray());
-                Texto(g, "Sin altitud estimada: " + (filas.Count - datos.Length) +
-                    ". Referencias SID, no clasificación automática del cumplimiento.", 40, 825, 20, color: Gris);
-            });
+            var datos = Valores(filas, "Altitud QNH estimada ft");
+            double min = Math.Floor(datos.DefaultIfEmpty(0).Min() / 50) * 50;
+            double max = Math.Max(min + 50, Math.Ceiling(datos.DefaultIfEmpty(0).Max() / 50) * 50);
+            Imagen(ruta, 1400, 730, g => Histograma(g, new RectangleF(140, 100, 1190, 510), datos, min, max,
+                (int)((max - min) / 50), "Altitud al inicio del viraje en la 24L", "ft", filas.Count));
         }
 
         private static void Posiciones(List<Dictionary<string, string>> filas, string ruta)
         {
-            var puntos = filas.Select(f => (X: Numero(f["X estereografica m"]), Y: Numero(f["Y estereografica m"]),
-                    H: Numero(f["Altitud QNH estimada ft"])))
+            var puntos = filas.Select(f => (X: Numero(f["X estereografica m"]), Y: Numero(f["Y estereografica m"])))
                 .Where(p => double.IsFinite(p.X) && double.IsFinite(p.Y)).ToArray();
             Imagen(ruta, 1500, 900, g =>
             {
-                Texto(g, "Posiciones estimadas de inicio del viraje - 24L", 40, 25, 40, true);
-                Texto(g, "Coordenadas estereográficas de los puntos de inicio (n=" + puntos.Length + ")", 40, 85, 24);
+                Texto(g, "Posición al inicio del viraje en la 24L", 750, 35, 34, true, centro: true);
                 if (puntos.Length == 0) { Texto(g, "Sin posiciones válidas", 80, 200); return; }
-                double mx = puntos.Average(p => p.X), my = puntos.Average(p => p.Y);
+
                 double rangoX = Math.Max(100, (puntos.Max(p => p.X) - puntos.Min(p => p.X)) * 1.13);
                 double rangoY = Math.Max(100, (puntos.Max(p => p.Y) - puntos.Min(p => p.Y)) * 1.13);
                 RectangleF r = new RectangleF(150, 180, 1180, 580);
@@ -343,49 +398,22 @@ namespace GUI_ASTERIX
                     Texto(g, F(xmin + r.Width / escala * i / 5, 0), x, r.Bottom + 9, 20, centro: true);
                     Texto(g, F(ymin + r.Height / escala * i / 5, 0), r.Left - 100, y - 11, 20);
                 }
-                double hmin = puntos.Where(p => double.IsFinite(p.H)).Select(p => p.H).DefaultIfEmpty(0).Min();
-                double hmax = puntos.Where(p => double.IsFinite(p.H)).Select(p => p.H).DefaultIfEmpty(1).Max();
-                foreach (var p in puntos)
-                {
-                    double t = double.IsFinite(p.H) ? Math.Clamp((p.H - hmin) / Math.Max(1, hmax - hmin), 0, 1) : 0;
-                    Color c = double.IsFinite(p.H)
-                        ? Color.FromArgb((int)(37 + 185 * t), (int)(78 + 82 * t), (int)(112 - 65 * t)) : Gris;
-                    using var b = new SolidBrush(Color.FromArgb(180, c));
-                    g.FillEllipse(b, X(p.X) - 4, Y(p.Y) - 4, 8, 8);
-                }
-                Linea(g, Rojo, X(mx) - 13, Y(my), X(mx) + 13, Y(my), 4);
-                Linea(g, Rojo, X(mx), Y(my) - 13, X(mx), Y(my) + 13, 4);
-                Texto(g, "X estereográfica (m)", r.Left + r.Width / 2, r.Bottom + 45, 23, centro: true);
-                Texto(g, "Y (m)", 45, 148, 23);
-                Texto(g, "Azul: menor altitud   |   Amarillo: mayor altitud   |   Gris: sin altitud   |   + posición media", 40, 845, 23);
+                using var b = new SolidBrush(Color.FromArgb(155, Azul));
+                foreach (var p in puntos) g.FillEllipse(b, X(p.X) - 4, Y(p.Y) - 4, 8, 8);
+                Linea(g, Tinta, r.Left, r.Top, r.Left, r.Bottom);
+                Linea(g, Tinta, r.Left, r.Bottom, r.Right, r.Bottom);
+                Texto(g, "X estereográfica (m)", 740, 810, 25, centro: true);
+                Texto(g, "Y (m)", 48, 121, 24);
             });
         }
 
         private static void Radial(List<Dictionary<string, string>> filas, string ruta)
         {
-            var c = Contar(filas, "Cruza radial 234");
-            int[] casos = { c.Si, c.No, c.NA };
-            string[] nombres = { "Cruce detectado", "Sin cruce observado", "No concluyente" };
-            double[] datos = Valores(filas, "Radial magnetico BCN a inicio estimado deg");
-            Imagen(ruta, 1600, 850, g =>
-            {
-                Texto(g, "Análisis del radial 234 desde el DVOR BCN", 40, 25, 40, true);
-                Texto(g, "Cruce observado en la trayectoria y radial magnético estimado en el inicio", 40, 85, 24);
-                Texto(g, "Cruce observado (n=" + filas.Count + ")", 40, 164, 28, true);
-                for (int i = 0; i < 3; i++)
-                {
-                    float y = 265 + i * 130;
-                    double p = filas.Count == 0 ? 0 : 100.0 * casos[i] / filas.Count;
-                    Texto(g, nombres[i], 40, y - 35, 25);
-                    Rectangulo(g, i == 0 ? Rojo : i == 1 ? Verde : Gris, 40, y, (float)(520 * p / 100), 36);
-                    Texto(g, casos[i] + " (" + F(p, 1) + "%)", 50 + (float)(520 * p / 100), y + 3, 23);
-                }
-                double min = Math.Min(220, Math.Floor(datos.DefaultIfEmpty(220).Min()));
-                double max = Math.Max(235, Math.Ceiling(datos.DefaultIfEmpty(235).Max()));
-                Histograma(g, new RectangleF(830, 235, 700, 460), datos, min, max, Math.Max(1, (int)((max - min) * 2)),
-                    "Radial en el inicio", "grados", new[] { (234.0, Rojo) });
-                Texto(g, "Sin cruce observado no demuestra la ausencia de cruces fuera de la cobertura radar.", 40, 810, 21, color: Gris);
-            });
+            var datos = Valores(filas, "Radial magnetico BCN a inicio estimado deg");
+            double min = Math.Min(220, Math.Floor(datos.DefaultIfEmpty(220).Min()));
+            double max = Math.Max(235, Math.Ceiling(datos.DefaultIfEmpty(235).Max()));
+            Imagen(ruta, 1400, 730, g => Histograma(g, new RectangleF(140, 100, 1190, 510), datos, min, max,
+                (int)((max - min) * 2), "Radial del DVOR BCN al inicio del viraje en la 24L", "grados", filas.Count));
         }
 
         private static IEnumerable<(string Grupo, List<Dictionary<string, string>> Filas)> Grupos(List<Dictionary<string, string>> filas)
