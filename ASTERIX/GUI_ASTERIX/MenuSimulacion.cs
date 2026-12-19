@@ -26,6 +26,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using static System.Windows.Forms.VisualStyles.VisualStyleElement.TextBox;
 
 namespace GUI_ASTERIX
 {
@@ -5142,14 +5143,18 @@ namespace GUI_ASTERIX
             }
         }
 
-        private async void exportarResultadosToolStripMenuItem_Click(object sender, EventArgs e)
+        private async void exportarResultadosToolStripMenuItem_Click(
+    object sender, EventArgs e)
         {
-            ExportarResultadosCSV_P3();
-            await GenerarEstudioEnMemoria(false);
+            ExportarResultadosCSV_P3(out string? carpeta);
+
+            if (!string.IsNullOrWhiteSpace(carpeta))
+                await GenerarEstudioEnMemoria(false, carpeta);
         }
 
-        private void ExportarResultadosCSV_P3()
+        private void ExportarResultadosCSV_P3(out string? carpeta)
         {
+            carpeta = null;
             if (avionesP3 == null || avionesP3.Count == 0)
             {
                 MessageBox.Show(
@@ -5630,6 +5635,8 @@ namespace GUI_ASTERIX
 
                     ExportarResultadosP3.Exportar(
                         guardar.FileName, filas);
+                    carpeta = System.IO.Path.GetDirectoryName(
+                        guardar.FileName);
 
                     MessageBox.Show(
                         "Resultados P3 exportados correctamente.\n\n" +
@@ -5659,14 +5666,18 @@ namespace GUI_ASTERIX
                 ObtenerTrayectoriaP3);
         }
 
-        private async void virajes24LToolStripMenuItem_Click(object sender, EventArgs e)
+        private async void virajes24LToolStripMenuItem_Click(
+    object sender, EventArgs e)
         {
             ControladorVirajes24L.AnalizarYExportar(
-               this,
-               avionesP3,
-               ListaMensajes.Count > 0,
-               MostrarEstudioVirajes24L);
-            await GenerarEstudioEnMemoria(true);
+                this,
+                avionesP3,
+                ListaMensajes.Count > 0,
+                MostrarEstudioVirajes24L,
+                out string? carpeta);
+
+            if (!string.IsNullOrWhiteSpace(carpeta))
+                await GenerarEstudioEnMemoria(true, carpeta);
         }
 
         private GMapOverlay? capaEstudioVirajes24L;
@@ -6529,58 +6540,113 @@ namespace GUI_ASTERIX
                 ClasificarSeparacionP3(a));
         }
 
-        private async Task GenerarEstudioEnMemoria(bool virajes)
+        private async Task GenerarEstudioEnMemoria(
+    bool virajes,
+    string destino)
         {
-            if (generandoGraficasEstudios) return;
-            string titulo = virajes ? "Gráficas de virajes 24L" : "Gráficas de separaciones";
+            if (generandoGraficasEstudios)
+                return;
+
+            if (string.IsNullOrWhiteSpace(destino))
+                return;
+
+            string titulo = virajes
+                ? "Estadísticas de virajes 24L"
+                : "Estadísticas de separaciones";
+
             generandoGraficasEstudios = true;
+
             try
             {
-                var vuelos = avionesP3.Where(a => a?.planVuelo?.pistaDespegue is "24L" or "06R").ToArray();
-                if (!vuelos.Any(a => a.mensajesRadarP3?.Count > 0 &&
+                var vuelos = avionesP3
+                    .Where(a =>
+                        a?.planVuelo?.pistaDespegue is "24L" or "06R")
+                    .ToArray();
+
+                if (!vuelos.Any(a =>
+                    a.mensajesRadarP3?.Count > 0 &&
                     (!virajes || a.planVuelo.pistaDespegue == "24L")))
                 {
-                    MessageBox.Show(this, "Primero carga los datos radar y los planes de vuelo del estudio.",
-                        titulo, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    MessageBox.Show(
+                        this,
+                        "Primero carga los datos radar y los planes de vuelo.",
+                        titulo,
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information);
+
                     return;
                 }
-                if (!virajes && !vuelos.Any(a => a.avionPrecedente?.planVuelo != null))
+
+                if (!virajes && !vuelos.Any(a =>
+                    a.avionPrecedente?.planVuelo != null))
                 {
-                    MessageBox.Show(this, "No hay parejas de despegues consecutivos disponibles.", titulo);
+                    MessageBox.Show(
+                        this,
+                        "No hay parejas de despegues consecutivos disponibles.",
+                        titulo);
+
                     return;
                 }
-                using var selector = new FolderBrowserDialog
-                {
-                    Description = titulo + " · Elige dónde guardar las gráficas y estadísticas",
-                    UseDescriptionForTitle = true
-                };
-                if (selector.ShowDialog(this) != DialogResult.OK) return;
-                string destino = selector.SelectedPath;
+
                 UseWaitCursor = true;
+
                 string resumen;
+
                 if (virajes)
                 {
-                    // El analizador devuelve objetos sin escribir el CSV ni el KML de virajes.
-                    var resultados = AnalizadorVirajes24L.Analizar(vuelos);
-                    resumen = await Task.Run(() => GraficasVirajes.Generar(resultados, destino));
+                    var resultados =
+                        AnalizadorVirajes24L.Analizar(vuelos);
+
+                    resumen = await Task.Run(() =>
+                        GraficasVirajes.Generar(
+                            resultados,
+                            destino));
                 }
                 else
                 {
-                    var parejas = vuelos.Where(a => a.avionPrecedente?.planVuelo != null)
-                        .Select(PrepararParejaGraficas).ToArray();
+                    var parejas = vuelos
+                        .Where(a =>
+                            a.avionPrecedente?.planVuelo != null)
+                        .Select(PrepararParejaGraficas)
+                        .ToArray();
+
                     int total = vuelos.Length;
-                    resumen = await Task.Run(() => GraficasSeparaciones.Generar(parejas, total, destino));
+
+                    resumen = await Task.Run(() =>
+                        GraficasSeparaciones.Generar(
+                            parejas,
+                            total,
+                            destino));
                 }
-                if (!IsDisposed) MessageBox.Show(this, resumen, titulo, MessageBoxButtons.OK, MessageBoxIcon.Information);
+
+                if (!IsDisposed)
+                {
+                    MessageBox.Show(
+                        this,
+                        resumen,
+                        titulo,
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information);
+                }
             }
             catch (Exception ex)
             {
-                if (!IsDisposed) MessageBox.Show(this, ex.Message, titulo, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                if (!IsDisposed)
+                {
+                    MessageBox.Show(
+                        this,
+                        ex.Message,
+                        titulo,
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Error);
+                }
             }
             finally
             {
                 generandoGraficasEstudios = false;
-                if (!IsDisposed) UseWaitCursor = false;
+
+                if (!IsDisposed)
+                    UseWaitCursor = false;
             }
         }
     }

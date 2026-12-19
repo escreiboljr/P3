@@ -13,7 +13,7 @@ namespace GUI_ASTERIX
             IWin32Window ventana,
             List<AvionSimulacion> aviones,
             bool hayDatosRadar,
-            Func<AvionSimulacion, List<MenuSimulacion.MuestraTrayectoriaP3>> obtenerTrayectoria )
+            Func<AvionSimulacion, List<MenuSimulacion.MuestraTrayectoriaP3>> obtenerTrayectoria)
         {
             if (!hayDatosRadar || aviones == null || aviones.Count == 0)
             {
@@ -48,7 +48,7 @@ namespace GUI_ASTERIX
                 return;
             }
 
-            
+
 
             using SaveFileDialog guardar = new SaveFileDialog
             {
@@ -71,42 +71,10 @@ namespace GUI_ASTERIX
                     guardar.FileName,
                     resultados);
 
-                int nadp1 = resultados.Count(r =>
-    r.nadp == "NADP 1");
-
-                int nadp2 = resultados.Count(r =>
-                    r.nadp == "NADP 2");
-
-                int sinDatos = resultados.Count(r =>
-                    r.nadp == "SIN DATOS");
-
-                int clasificados = nadp1 + nadp2;
-
-                double porcentajeClasificados =
-                    resultados.Count > 0
-                    ? 100.0 * clasificados / resultados.Count
-                    : 0;
-
-                MessageBox.Show(
-                    ventana,
-                    "CSV NADP guardado correctamente.\n\n" +
-
-                    "Despegues 24L: " + resultados.Count +
-
-                    "\nUmbral diferencia IAS: " +
-                    AnalizadorNADP.umbralDiferenciaIAS + " kt" +
-
-                    "\n\nNADP 1: " + nadp1 +
-                    "\nNADP 2: " + nadp2 +
-                    "\nSIN DATOS: " + sinDatos +
-
-                    "\n\nTotal clasificados: " +
-                    clasificados +
-
-                    "\nPorcentaje clasificado: " +
-                    porcentajeClasificados.ToString("F2") + " %",
-
-                    "Resultados NADP",
+                string destino = System.IO.Path.GetDirectoryName(
+                    System.IO.Path.GetFullPath(guardar.FileName))!;
+                string resumen = GraficasNADP.Generar(resultados, destino);
+                MessageBox.Show(ventana, resumen, "Estadísticas NADP",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Information);
             }
@@ -115,7 +83,7 @@ namespace GUI_ASTERIX
             {
                 MessageBox.Show(
                     ventana,
-                    "No se ha podido generar el CSV NADP:\n" +
+                    "No se ha podido completar el estudio NADP:\n" +
                     ex.Message,
                     "NADP",
                     MessageBoxButtons.OK,

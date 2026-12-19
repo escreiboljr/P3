@@ -343,6 +343,7 @@
             comprobacionesToolStripMenuItem.Name = "comprobacionesToolStripMenuItem";
             comprobacionesToolStripMenuItem.Size = new Size(218, 26);
             comprobacionesToolStripMenuItem.Text = "comprobaciones";
+            comprobacionesToolStripMenuItem.Visible = false;
             // 
             // csvSidsToolStripMenuItem
             // 

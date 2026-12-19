@@ -11,11 +11,15 @@ namespace GUI_ASTERIX
     public static class ControladorVirajes24L
     {
         public static void AnalizarYExportar(
-            IWin32Window ventana,
-            List<AvionSimulacion> aviones,
-            bool hayDatosRadar,
-            Action<List<ResultadoViraje24L>>? mostrarEnMapa = null)
+     IWin32Window ventana,
+     List<AvionSimulacion> aviones,
+     bool hayDatosRadar,
+     Action<List<ResultadoViraje24L>> mostrarEnMapa,
+     out string? carpeta)
         {
+            carpeta = null;
+
+            // Mantén el resto del código actual.
             if (!hayDatosRadar ||
                 aviones == null ||
                 aviones.Count == 0)
@@ -101,6 +105,8 @@ namespace GUI_ASTERIX
 
                         ComprobarArchivo(rutaKML);
                         kmlGuardado = true;
+
+                        carpeta = Path.GetDirectoryName(rutaCSV);
                     }
                 }
 
@@ -151,7 +157,7 @@ namespace GUI_ASTERIX
 
                 int sinHDGFinal = resultados.Count(r =>
                     !r.finVirajeDetectado);
-
+     
                 MessageBox.Show(
                     ventana,
                     informacionGuardado +

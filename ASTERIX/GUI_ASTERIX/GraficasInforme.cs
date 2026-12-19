@@ -17,11 +17,27 @@ internal sealed class GraficasInforme
     private readonly List<string> recuentos = new() { "Indicador;Casos;Base válida;Porcentaje" };
     private int figuras;
 
+    private readonly string prefijo;
+
     public GraficasInforme(string destino, string estudio)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(destino);
-        carpeta = Path.Combine(Path.GetFullPath(destino),
-            estudio + "_" + DateTime.Now.ToString("yyyyMMdd_HHmmss_fff"));
+
+        if (estudio == "Separaciones" ||
+            estudio == "Virajes_24L")
+        {
+            carpeta = Path.GetFullPath(destino);
+            prefijo = estudio + "_";
+        }
+        else
+        {
+            carpeta = Path.Combine(
+                Path.GetFullPath(destino),
+                estudio + "_" +
+                DateTime.Now.ToString("yyyyMMdd_HHmmss_fff"));
+
+            prefijo = "";
+        }
     }
 
     public static string F(double x) => double.IsFinite(x) ? x.ToString("0.########", Es) : "N/A";

@@ -1,196 +1,65 @@
-﻿using System;
+﻿using P3;
+using System;
 using System.Collections.Generic;
-using System.Globalization;
-using System.IO;
 using System.Linq;
 
-namespace GUI_ASTERIX
+namespace GUI_ASTERIX;
+
+internal static class GraficasTHR
 {
-    // Clase independiente: no modifica los cálculos THR ni los botones existentes.
-    internal static class GraficasTHR
+    public static string Generar(IEnumerable<ResultadoTHR> resultados, string destino)
     {
-        public static string GenerarDesdeCsv(string rutaCsv)
+        var g = new GraficasInforme(destino, "THR");
+        static string Pista(ResultadoTHR r) => r.plan?.pistaDespegue?.Trim().ToUpperInvariant() ?? "";
+        var vuelos = resultados.Where(r => Pista(r) is "24L" or "06R").ToArray();
+        if (vuelos.Length == 0) throw new InvalidOperationException("No hay despegues de 24L o 06R.");
+        var pasos = vuelos.Where(r => r.pasaPorTHR == true).ToArray();
+        string[] pistas = { "24L", "06R" };
+        var grupos = pistas.Select(p => pasos.Where(r => Pista(r) == p).ToArray()).ToArray();
+
+        double[][] Series(string nombre, Func<ResultadoTHR, double> selector) =>
+            grupos.Select((grupo, i) => g.Serie(nombre + " - " + pistas[i], grupo.Select(selector))).ToArray();
+
+        // Una IAS ausente no descarta la altitud disponible del mismo vuelo.
+        var alt = Series("Altitud QNH (ft)", r => r.altitudQNH);
+        var ias = Series("IAS (kt)", r => r.ias);
+        g.Cajas("01_altitud_QNH", "Altitud QNH al paso por el filtro THR", "Altitud QNH (ft)",
+            ("24L", alt[0]), ("06R", alt[1]));
+        g.Cajas("02_IAS", "IAS al paso por el filtro THR", "IAS (kt)", ("24L", ias[0]), ("06R", ias[1]));
+        string[] estados = { "PASA", "NO PASA", "DATOS INSUFICIENTES" };
+        g.Barras("03_estados", $"Resultados del filtro THR (n = {vuelos.Length})", "Porcentaje de vuelos (%)",
+            estados, estados.Select(e => g.Tasa(e, vuelos.Count(r => r.estado == e), vuelos.Length)).ToArray(), true);
+
+        var lateral = Series("Desplazamiento lateral absoluto (m)", r => Math.Abs(r.distanciaLateral));
+        g.Cajas("04_Lateral", "Distancia al eje del filtro en la muestra seleccionada", "Distancia absoluta (m)",
+            ("24L", lateral[0]), ("06R", lateral[1]));
+        var muestras = pasos.GroupBy(r => r.muestrasDentroFiltro).OrderBy(z => z.Key).ToArray();
+        g.Barras("05_Muestras", $"Muestras por vuelo dentro del filtro · {pasos.Length} pasos",
+            "Número de vuelos", muestras.Select(z => z.Key + (z.Key == 1 ? " muestra" : " muestras")).ToArray(),
+            muestras.Select(z => (double)z.Count()).ToArray());
+        var cobertura = new List<double>();
+        var etiquetas = new List<string>();
+        for (int i = 0; i < pistas.Length; i++)
         {
-            if (!File.Exists(rutaCsv))
-                throw new FileNotFoundException("No se encuentra el CSV THR.", rutaCsv);
-
-            string[] lineas = File.ReadAllLines(rutaCsv);
-            if (lineas.Length < 2)
-                throw new Exception("El CSV THR no contiene resultados.");
-
-            string[] cabeceras = lineas[0].TrimStart('\uFEFF')
-                .Split(';').Select(Limpiar).ToArray();
-
-            int colPista = Array.IndexOf(cabeceras, "Pista despegue");
-            int colEstado = Array.IndexOf(cabeceras, "Estado");
-            int colIAS = Array.IndexOf(cabeceras, "IAS kt");
-            int colAltitud = Array.IndexOf(cabeceras, "Altitud QNH ft");
-            if (colPista < 0 || colEstado < 0 || colIAS < 0 || colAltitud < 0)
-                throw new Exception("Faltan columnas necesarias en el CSV THR.");
-
-            CultureInfo cultura = CultureInfo.GetCultureInfo("es-ES");
-            List<double> altitud24L = new();
-            List<double> altitud06R = new();
-            List<double> ias24L = new();
-            List<double> ias06R = new();
-
-            int pasan = 0, noPasan = 0, insuficientes = 0;
-            int pasan24L = 0, pasan06R = 0;
-            int vuelos24L = 0, vuelos06R = 0;
-
-            foreach (string linea in lineas.Skip(1))
-            {
-                if (string.IsNullOrWhiteSpace(linea)) continue;
-                string[] c = linea.Split(';');
-                int indiceMaximo = new[] { colPista, colEstado, colIAS, colAltitud }.Max();
-                if (c.Length <= indiceMaximo) continue;
-
-                string pista = Limpiar(c[colPista]);
-                if (pista != "24L" && pista != "06R") continue;
-                string estado = Limpiar(c[colEstado]);
-                if (pista == "24L") vuelos24L++;
-                else vuelos06R++;
-
-                if (estado == "NO PASA") { noPasan++; continue; }
-                if (estado == "DATOS INSUFICIENTES") { insuficientes++; continue; }
-                if (estado != "PASA") continue;
-
-                pasan++;
-                if (pista == "24L") pasan24L++;
-                else pasan06R++;
-
-                if (double.TryParse(Limpiar(c[colAltitud]), NumberStyles.Float,
-                    cultura, out double altitud) && double.IsFinite(altitud))
-                {
-                    if (pista == "24L") altitud24L.Add(altitud);
-                    else altitud06R.Add(altitud);
-                }
-
-                if (double.TryParse(Limpiar(c[colIAS]), NumberStyles.Float,
-                    cultura, out double ias) && double.IsFinite(ias))
-                {
-                    if (pista == "24L") ias24L.Add(ias);
-                    else ias06R.Add(ias);
-                }
-            }
-
-            if (altitud24L.Count == 0 || altitud06R.Count == 0 ||
-                ias24L.Count == 0 || ias06R.Count == 0)
-                throw new Exception("Faltan muestras válidas para comparar ambas pistas.");
-
-            string carpeta = Path.GetDirectoryName(Path.GetFullPath(rutaCsv))!;
-            string nombre = Path.GetFileNameWithoutExtension(rutaCsv);
-            string archivoAltitud = Path.Combine(carpeta, nombre + "_altitud_QNH.png");
-            string archivoIAS = Path.Combine(carpeta, nombre + "_IAS.png");
-            string archivoEstados = Path.Combine(carpeta, nombre + "_estados.png");
-
-            // FIGURA 1: Altitud QNH en los filtros THR.
-            ScottPlot.Plot figuraAltitud = new();
-            figuraAltitud.Add.Box(CrearCaja(altitud24L, 1));
-            figuraAltitud.Add.Box(CrearCaja(altitud06R, 2));
-            figuraAltitud.Axes.Bottom.SetTicks(
-                new double[] { 1, 2 }, new string[] { "24L", "06R" });
-            figuraAltitud.Title("Altitud QNH al paso por el filtro THR");
-            figuraAltitud.XLabel("Pista de despegue");
-            figuraAltitud.YLabel("Altitud QNH (ft)");
-            figuraAltitud.SavePng(archivoAltitud, 1000, 600);
-
-            // FIGURA 2: IAS en los filtros THR.
-            ScottPlot.Plot figuraIAS = new();
-            figuraIAS.Add.Box(CrearCaja(ias24L, 1));
-            figuraIAS.Add.Box(CrearCaja(ias06R, 2));
-            figuraIAS.Axes.Bottom.SetTicks(
-                new double[] { 1, 2 }, new string[] { "24L", "06R" });
-            figuraIAS.Title("IAS al paso por el filtro THR");
-            figuraIAS.XLabel("Pista de despegue");
-            figuraIAS.YLabel("IAS (kt)");
-            figuraIAS.SavePng(archivoIAS, 1000, 600);
-
-
-            // FIGURA 3: Porcentaje de aeronaves por estado THR.
-            // NO PASA no significa necesariamente que haya girado antes del filtro.
-
-            int totalTHR = pasan + noPasan + insuficientes;
-
-            double porcentajePasan = 100.0 * pasan / totalTHR;
-            double porcentajeNoPasan = 100.0 * noPasan / totalTHR;
-            double porcentajeInsuficientes = 100.0 * insuficientes / totalTHR;
-
-            ScottPlot.Plot figuraEstados = new();
-
-            var barrasEstados = figuraEstados.Add.Bars(new ScottPlot.Bar[]
-            {
-                new()
-                {
-                    Position = 1,
-                    Value = porcentajePasan,
-                    Label = porcentajePasan.ToString("F2", cultura) + " %"
-                },
-                new()
-                {
-                    Position = 2,
-                    Value = porcentajeNoPasan,
-                    Label = porcentajeNoPasan.ToString("F2", cultura) + " %"
-                },
-                new()
-                {
-                    Position = 3,
-                    Value = porcentajeInsuficientes,
-                    Label = porcentajeInsuficientes.ToString("F2", cultura) + " %"
-                }
-            });
-
-            barrasEstados.ValueLabelStyle.Bold = true;
-            barrasEstados.ValueLabelStyle.FontSize = 18;
-
-            figuraEstados.Axes.Bottom.SetTicks(
-                new double[] { 1, 2, 3 },
-                new string[] { "PASA", "NO PASA", "SIN DATOS" });
-
-            figuraEstados.Title("Resultados del filtro THR - 24 horas");
-            figuraEstados.YLabel("Porcentaje de aeronaves (%)");
-            figuraEstados.Axes.SetLimitsY(0, 105);
-
-            figuraEstados.SavePng(archivoEstados, 1000, 600);
-
-
-            return "Gráficas THR guardadas correctamente." +
-                "\n24L: " + vuelos24L + " despegues, " + pasan24L + " pasan" +
-                "\n06R: " + vuelos06R + " despegues, " + pasan06R + " pasan" +
-                "\nPASA: " + pasan + ", NO PASA: " + noPasan +
-                ", SIN DATOS: " + insuficientes +
-                "\nAltitud media 24L: " + altitud24L.Average().ToString("F2", cultura) + " ft" +
-                "\nAltitud media 06R: " + altitud06R.Average().ToString("F2", cultura) + " ft" +
-                "\nIAS media 24L: " + ias24L.Average().ToString("F2", cultura) + " kt" +
-                "\nIAS media 06R: " + ias06R.Average().ToString("F2", cultura) + " kt" +
-                "\nArchivos: " + Path.GetFileName(archivoAltitud) + ", " +
-                Path.GetFileName(archivoIAS) + ", " +
-                Path.GetFileName(archivoEstados);
+            var grupo = grupos[i];
+            string p = pistas[i];
+            g.Tasa("Pasa " + p, grupo.Length, vuelos.Count(r => Pista(r) == p));
+            if (grupo.Length == 0) continue;
+            int ambas = grupo.Count(r => double.IsFinite(r.ias) && double.IsFinite(r.altitudQNH));
+            etiquetas.AddRange(new[] { p + " IAS", p + " altitud", p + " ambas" });
+            cobertura.Add(g.Tasa(p + " IAS", ias[i].Length, grupo.Length));
+            cobertura.Add(g.Tasa(p + " altitud", alt[i].Length, grupo.Length));
+            cobertura.Add(g.Tasa(p + " ambas", ambas, grupo.Length));
+            g.Puntos("07_IAS_altitud_" + p, "IAS y altitud de la misma muestra · " + p,
+                "IAS (kt)", "Altitud QNH (ft)", grupo.Select(r => (r.ias, r.altitudQNH)));
+            g.Puntos("08_Posicion_" + p, "Posición de la muestra respecto al centro del filtro · " + p,
+                "Distancia longitudinal (m)", "Distancia lateral (m)",
+                grupo.Select(r => (r.distanciaLongitudinal, r.distanciaLateral)));
         }
-
-        private static ScottPlot.Box CrearCaja(List<double> valores, double posicion)
-        {
-            double[] v = valores.OrderBy(x => x).ToArray();
-            return new ScottPlot.Box
-            {
-                Position = posicion,
-                WhiskerMin = v[0],
-                BoxMin = Percentil(v, 0.25),
-                BoxMiddle = Percentil(v, 0.50),
-                BoxMax = Percentil(v, 0.75),
-                WhiskerMax = v[v.Length - 1]
-            };
-        }
-
-        private static double Percentil(double[] ordenados, double proporcion)
-        {
-            double indice = (ordenados.Length - 1) * proporcion;
-            int inferior = (int)Math.Floor(indice);
-            int superior = (int)Math.Ceiling(indice);
-            return ordenados[inferior] +
-                (ordenados[superior] - ordenados[inferior]) * (indice - inferior);
-        }
-
-        private static string Limpiar(string s) => s.Trim().Trim('"').Trim();
+        g.Barras("06_Disponibilidad", "Disponibilidad de datos entre los vuelos que pasan por el filtro",
+            "Porcentaje de pasos por pista (%)", etiquetas.ToArray(), cobertura.ToArray(), true);
+        return g.Terminar(("IAS 24L (kt)", ias[0]), ("IAS 06R (kt)", ias[1]),
+            ("Altitud QNH 24L (ft)", alt[0]), ("Altitud QNH 06R (ft)", alt[1]),
+            ("Distancia al eje 24L (m)", lateral[0]), ("Distancia al eje 06R (m)", lateral[1]));
     }
 }

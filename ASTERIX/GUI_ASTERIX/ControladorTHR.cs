@@ -80,52 +80,10 @@ namespace GUI_ASTERIX
                     rutaPoligonos,
                     zonas);
 
-                int pasan = resultados.Count(r =>
-    r.pasaPorTHR == true);
-
-                int noPasan = resultados.Count(r =>
-                    r.pasaPorTHR == false);
-
-                int insuficientes = resultados.Count(r =>
-                    r.pasaPorTHR == null);
-
-                int conIAS = resultados.Count(r =>
-                    r.pasaPorTHR == true &&
-                    double.IsFinite(r.ias));
-
-                int conAltitud = resultados.Count(r =>
-                    r.pasaPorTHR == true &&
-                    double.IsFinite(r.altitudQNH));
-
-                int completos = resultados.Count(r =>
-                    r.pasaPorTHR == true &&
-                    double.IsFinite(r.ias) &&
-                    double.IsFinite(r.altitudQNH));
-
-                double porcentajePaso =
-                    resultados.Count > 0
-                    ? 100.0 * pasan / resultados.Count
-                    : 0;
-
-                MessageBox.Show(
-                    ventana,
-                    "CSV THR y polígonos guardados.\n\n" +
-
-                    "Despegues estudiados: " +
-                    resultados.Count +
-
-                    "\n\nPASA: " + pasan +
-                    "\nNO PASA: " + noPasan +
-                    "\nDATOS INSUFICIENTES: " + insuficientes +
-
-                    "\n\nPorcentaje de paso detectado: " +
-                    porcentajePaso.ToString("F2") + " %" +
-
-                    "\n\nCon IAS disponible: " + conIAS +
-                    "\nCon altitud disponible: " + conAltitud +
-                    "\nCon ambas disponibles: " + completos,
-
-                    "Resultados THR",
+                string destino = System.IO.Path.GetDirectoryName(
+                    System.IO.Path.GetFullPath(guardar.FileName))!;
+                string resumen = GraficasTHR.Generar(resultados, destino);
+                MessageBox.Show(ventana, resumen, "Estadísticas THR",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Information);
             }
